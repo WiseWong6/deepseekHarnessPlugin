@@ -1,0 +1,43 @@
+{
+  "name": "@local/dsh-insight",
+  "version": "0.1.0",
+  "private": true,
+  "description": "DeepSeek Harness 的全局数据看板与轨迹洞察视图",
+  "type": "module",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "lib",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "README.md",
+    "test",
+    "docs"
+  ],
+  "scripts": {
+    "check": "node --check index.js && node --check client.js && node --check lib/aggregate.js && node --test test/*.test.mjs",
+    "test": "node --test test/*.test.mjs"
+  },
+  "dsh": {
+    "bundle": { "patch": "./cordis.patch.yml" },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-ui-primitives",
+        "@deepseek-ai/dsh-client-ui-sidebar",
+        "@deepseek-ai/dsh-client-ui-session",
+        "@deepseek-ai/dsh-client-ui-trajectory"
+      ]
+    }
+  }
+}

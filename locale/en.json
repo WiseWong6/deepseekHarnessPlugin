@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Insight",
+    "description": "Adds a Data dashboard to the sidebar and a Trajectory insight tab to conversations: per-turn time, token and tool summaries, with a switch back to the original trajectory. Read-only over local DeepSeek Harness sessions."
+  }
+}

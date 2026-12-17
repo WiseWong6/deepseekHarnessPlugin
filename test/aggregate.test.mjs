@@ -1,0 +1,143 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import {
+  buildDashboard,
+  bucketTotal,
+  createSessionFold,
+  heatSlot,
+  scanSession,
+  usageBuckets,
+} from '../lib/aggregate.js'
+
+const T0 = new Date(2026, 11, 16, 9, 15, 0, 0).getTime()
+
+function ev(type, seq, time, data) {
+  return { type, seq, time, data }
+}
+
+function sample() {
+  return [
+    ev('turn/start', 1, T0, { turn: 1 }),
+    ev('step/start', 2, T0 + 100, { turn: 1, step: 1 }),
+    ev('assistant/attempt', 3, T0 + 200, {
+      turn: 1, step: 1, stream: [{ type: 'chunk', time: T0 + 150, chunk: { type: 'usage', usage: { inputTokens: 100, outputTokens: 5 } } }],
+    }),
+    ev('assistant/message', 4, T0 + 400, {
+      turn: 1, step: 1,
+      message: { source: { provider: 'p', model: 'm' } },
+      usage: { inputTokens: 100, outputTokens: 5 },
+    }),
+    ev('tool/call', 5, T0 + 500, { turn: 1, step: 2, callId: 'c1', name: 'tool-a', arguments: '{}' }),
+    ev('tool/result', 6, T0 + 1200, {
+      turn: 1, step: 2,
+      message: { isError: false, source: { callId: 'c1' } },
+    }),
+    ev('tool/call', 7, T0 + 1300, { turn: 1, step: 2, callId: 'c2', name: 'skill', arguments: '{"name":"demo"}' }),
+    ev('tool/result', 8, T0 + 1400, {
+      turn: 1, step: 2,
+      message: { isError: false, source: { callId: 'c2' } },
+    }),
+    ev('step/end', 9, T0 + 1500, { turn: 1, step: 2 }),
+    ev('turn/end', 10, T0 + 2000, { turn: 1, reason: { kind: 'completed' } }),
+    ev('turn/start', 11, T0 + 5000, { turn: 2 }),
+    ev('step/start', 12, T0 + 5000, { turn: 2, step: 1 }),
+    ev('assistant/message', 13, T0 + 5500, {
+      turn: 2, step: 1,
+      message: { source: { provider: 'p', model: 'm' } },
+      usage: { inputTokens: 10, outputTokens: 2, cacheReadTokens: 30 },
+    }),
+    ev('turn/end', 14, T0 + 6000, { turn: 2, reason: { kind: 'completed' } }),
+  ]
+}
+
+test('usage buckets and totals are additive and treat missing as absent', () => {
+  assert.deepEqual(usageBuckets({ inputTokens: 2, outputTokens: 3, cacheReadTokens: 5, cacheWriteTokens: 7 }), [2, 3, 5, 7])
+  assert.equal(usageBuckets(null), null)
+  assert.equal(bucketTotal([2, 3, 5, 7]), 17)
+})
+
+test('scanSession follows one usage sample per step and counts retry attempt usage', () => {
+  const events = sample()
+  const hours = scanSession(events)
+  assert.equal(hours.size, 1)
+  const hour = [...hours.values()][0]
+  assert.equal(hour.turns, 2)
+  assert.equal(hour.measuredTurns, 2)
+  // attempt and message report the same usage for step 1: counted once.
+  assert.deepEqual(hour.tokens, [110, 7, 30, 0])
+  assert.equal(hour.durationMs, 2000 + 1000)
+  assert.equal(hour.llmMs, 300 + 500)
+  assert.equal(hour.toolMs, 700 + 100)
+  assert.equal(hour.toolCalls, 2)
+  assert.deepEqual(hour.tools, { 'tool-a': 1, skill: 1 })
+  assert.deepEqual(hour.skills, { demo: 1 })
+  assert.equal(hour.models['p / m'].tokens, 105 + 42)
+  assert.equal(hour.heat[String(heatSlot(T0))], 2)
+
+  // Retry closes the replacement slot: a fresh attempt adds to the total.
+  const retried = [
+    ev('turn/start', 1, T0, { turn: 1 }),
+    ev('assistant/attempt', 2, T0 + 10, { turn: 1, step: 1, stream: [{ type: 'chunk', time: T0, chunk: { type: 'usage', usage: { inputTokens: 8, outputTokens: 1 } } }] }),
+    ev('llm/retry-started', 3, T0 + 20, { turn: 1, step: 1 }),
+    ev('assistant/message', 4, T0 + 30, {
+      turn: 1, step: 1,
+      message: { source: { provider: 'p', model: 'm' } },
+      usage: { inputTokens: 8, outputTokens: 2 },
+    }),
+  ]
+  const h2 = [...scanSession(retried).values()][0]
+  assert.deepEqual(h2.tokens, [16, 3, 0, 0])
+})
+
+test('buildDashboard filters by local range and workspace, never uses null for measured zero', () => {
+  const events = sample()
+  const hours = scanSession(events)
+  const header = { id: 's1', createdAt: T0, agentPreset: 'standard', origin: 'main' }
+  const result = buildDashboard({
+    now: new Date(2026, 11, 16, 20).getTime(),
+    days: 1,
+    workspaces: [{ id: 'w1', title: 'Workspace' }],
+    workspaceOf: new Map([['s1', 'w1']]),
+    sessionEntries: [{ header, hours, workspaceId: 'w1' }],
+    scannedSessions: 1,
+  })
+  assert.equal(result.totals.sessions, 1)
+  assert.equal(result.totals.turns, 2)
+  assert.deepEqual(result.totals.tokens, { uncachedInput: 110, output: 7, cacheRead: 30, cacheWrite: 0, total: 147 })
+  assert.equal(result.totals.toolCalls, 2)
+  assert.equal(result.totals.durationMs, 3000)
+  assert.equal(result.buckets.length, 24)
+  assert.equal(result.buckets[9].tokens, 147)
+  assert.equal(result.buckets[10].tokens, null)
+  assert.equal(result.duration.llmMs, 800)
+  assert.equal(result.duration.toolMs, 800)
+  assert.equal(result.duration.otherMs, 1400)
+  assert.deepEqual(result.projects[0], { id: 'w1', name: 'Workspace', tokens: 147, turns: 2 })
+  assert.equal(result.presets[0].name, 'standard')
+  assert.deepEqual(result.skills, [{ name: 'demo', value: 1 }])
+
+  // Filtering to the other workspace yields no data, not zero-looking history.
+  const selected = buildDashboard({
+    now: new Date(2026, 11, 16, 20).getTime(), days: 7, workspaceId: 'w2',
+    workspaces: [{ id: 'w1', title: 'Workspace' }, { id: 'w2', title: 'Other' }],
+    sessionEntries: [{ header, hours, workspaceId: 'w1' }],
+  })
+  assert.equal(selected.totals.sessions, 0)
+  assert.equal(selected.totals.tokens, null)
+  assert.equal(selected.totals.durationMs, null)
+})
+
+test('incremental fold across chunk boundaries equals a full scan', () => {
+  const events = sample()
+  const cut = 5 // tool/call c1 lands in the first chunk, its result in the second
+  const fold = createSessionFold()
+  fold.push(events.slice(0, cut))
+  const partial = fold.hours()
+  assert.equal([...partial.values()][0].toolCalls, 1)
+  assert.equal([...partial.values()][0].toolMs, 0)
+  fold.push(events.slice(cut))
+  fold.push([])
+  const merged = [...fold.hours().entries()]
+  const whole = [...scanSession(events).entries()]
+  assert.deepEqual(merged, whole)
+})
