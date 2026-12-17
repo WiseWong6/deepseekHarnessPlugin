@@ -13,7 +13,7 @@ DeepSeek Harness 的只读洞察插件：在左侧栏增加全局**「数据看�
 - **Token 构成**：无缓存输入 / 输出 / 缓存读 / 缓存写四项占比条与明细。
 - **每日 / 分时用量**：支持切换 `Token / 耗时`，带 Y 轴刻度网格线与交互高亮。
 - **7×24 活跃时段热力图**：按星期与小时展示工具调用热度，悬停查看精确调用次数与 Token。
-- **耗时分布 & 工作区分布**：SVG 正圆环展示模型 / 工具 / 其他耗时占比；工作区分布支持 `Token / 轮次` 切换。
+- **耗时分布 & 工作区分布**：SVG 正圆环展示模型 / 工具 / 其他耗时占比；工作区分布支持 `Token / 费用` 切换。
 - **多维排行**：模型用量（占两列，支持按 Token / 速率 / 缓存 / 费用切换，未定价模型显示 `—`）、技能加载、工具调用排行。
 - **持久化增量缓存**：聚合结果自动缓存到 `~/.dsh/cache/dsh-insight-v5.json`，仅对变更会话做并发增量扫描，配合前端视图缓存实现秒开。
 
@@ -46,7 +46,7 @@ github:WiseWong6/deepseekHarnessPlugin#path:plugins/insight
 - **配置文件**：[`pricing.json`](./pricing.json) 按模型列出 OpenAI、Anthropic、Google Gemini、MiniMax、智谱 GLM、DeepSeek、Kimi、阿里 Qwen 的官方公开原价；每条含输入、输出、缓存命中读、缓存写入单价（每百万 tokens）、币种、更新日期、来源和口径备注。价格核对日期为 **2026-12-17**。
 - **计算公式**：`估算费用 = (uncachedInput × input + output × output + cacheRead × cacheRead + cacheWrite × cacheWrite) / 1,000,000`。主机端在模型聚合时计算，轨迹视图用同一份价格簿和公式按助手消息的实际上报模型逐条计算。
 - **模型匹配**：忽略大小写、提供商前缀（如 `cchub /`）和 OpenRouter 风格的机构前缀（如 `anthropic/`），按官方模型 ID 或 `aliases` 精确匹配；没有匹配到价格表的模型（例如 `stealth/space-bunny-alpha`）显示 `—`，不会编造费用，并在总费用提示中给出 Token 覆盖率。
-- **多币种**：GLM 与 Kimi 官网报价为人民币，其余为美元。看板统一折算为 `baseCurrency`（默认 USD）展示；`fx.CNY`（默认 7.2）是静态估算汇率，不是实时汇率，可按需修改。
+- **多币种**：默认 `baseCurrency` 为人民币 **CNY**（`¥`），GLM 与 Kimi 按官网人民币报价原值展示；OpenAI、Anthropic、Google、MiniMax、DeepSeek、Qwen 的美元报价按 `fx`（1 USD = 7.2 CNY，静态估算汇率）折算成人民币汇总。汇率不是实时汇率，可按需修改 `pricing.json`。
 - **只是估算，不是账单**：价格表取官方标准按量计费价，未跟踪限时活动、代金券、Batch/Flex/Fast/Highspeed 折扣、按上下文长度分档、缓存 TTL 与存储费、工具调用费；DeepSeek 按高峰时段（PEAK）价估算（非高峰半价）；Gemini 3.8 Flash 为当前限时价（2026-12-31 到期）。第三方渠道的实际结算价也可能不同。
 - **修改方式**：直接编辑 `pricing.json`，新模型加入一条记录（或用 `aliases` 指向已有记录）；改价后重新加载插件生效。聚合格式新增每模型四类 Token 明细，缓存版本升为 v5，旧缓存会自动重建。
 

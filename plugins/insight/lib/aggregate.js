@@ -691,6 +691,8 @@ export function buildDashboard({
           totals.heatHasTokens[idx] = true
         }
       }
+      let hourCost = 0
+      let hourHasPricedUsage = false
       for (const [name, stats] of Object.entries(hour.models)) {
         let model = models.get(name)
         if (!model) model = models.set(name, { name, ...emptyModelStats() }).get(name)
@@ -701,6 +703,11 @@ export function buildDashboard({
         model.cacheReadTokens += stats.cacheReadTokens ?? 0
         model.cachePromptTokens += stats.cachePromptTokens ?? 0
         addTokens(model.costTokens, stats.costTokens ?? ZERO_BUCKETS())
+        const modelCost = pricing ? pricing.costOf(name, stats.costTokens ?? ZERO_BUCKETS()) : null
+        if (modelCost !== null) {
+          hourCost += modelCost
+          hourHasPricedUsage = true
+        }
       }
       if (header.agentPreset) presets.set(header.agentPreset, (presets.get(header.agentPreset) ?? 0) + hour.turns)
 
@@ -722,11 +729,17 @@ export function buildDashboard({
           name: workspaceId ? (workspaceNames.get(workspaceId) ?? '未归属工作区') : (workspaceNames.get(projectId) ?? '未归属工作区'),
           tokens: 0,
           turns: 0,
+          cost: 0,
+          hasPricedUsage: false,
         }
         projects.set(projectId, project)
       }
       project.tokens += bucketTotal(hour.tokens)
       project.turns += hour.turns
+      if (hourHasPricedUsage) {
+        project.cost += hourCost
+        project.hasPricedUsage = true
+      }
     }
     if (countedSession) totals.sessionsSet.add(header.id)
   }
@@ -848,7 +861,9 @@ export function buildDashboard({
       wallMs: durationTotal,
       timedTurns: totals.timedTurns,
     },
-    projects: [...projects.values()].sort((a, b) => b.tokens - a.tokens || b.turns - a.turns),
+    projects: [...projects.values()]
+      .map(({ hasPricedUsage, ...project }) => ({ ...project, cost: hasPricedUsage ? project.cost : null }))
+      .sort((a, b) => b.tokens - a.tokens || b.turns - a.turns),
     tools: sorted(totals.tools),
     skills: sorted(totals.skills),
     models: modelRows,

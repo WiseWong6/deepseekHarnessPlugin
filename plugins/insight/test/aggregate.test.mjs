@@ -123,7 +123,7 @@ test('buildDashboard filters by local range and workspace, never uses null for m
   assert.equal(result.totals.cache.promptTokens, 140)
   assert.equal(result.totals.cache.measured, 2)
   assert.equal(result.heatTokens[heatSlot(T0)], 147)
-  assert.deepEqual(result.projects[0], { id: 'w1', name: 'Workspace', tokens: 147, turns: 2 })
+  assert.deepEqual(result.projects[0], { id: 'w1', name: 'Workspace', tokens: 147, turns: 2, cost: null })
   assert.equal(result.models.length, 1)
   assert.equal(result.models[0].name, 'p / m')
   assert.equal(result.models[0].tokens, 147)
@@ -173,6 +173,7 @@ test('dashboard cost uses list prices for all four buckets and reports unpriced 
   assert.equal(result.totals.estimatedCost.pricedTokens, 147)
   assert.equal(result.totals.estimatedCost.unpricedTokens, 0)
   assert.deepEqual(result.totals.estimatedCost.unpricedModels, [])
+  assert.ok(Math.abs(result.projects[0].cost - expectedModelCost) < 1e-15)
 
   // A model missing from the price table gets no fabricated cost and stays visible in coverage.
   const otherPricing = createPricing({
@@ -189,6 +190,7 @@ test('dashboard cost uses list prices for all four buckets and reports unpriced 
   assert.equal(unpriced.totals.estimatedCost.pricedModels, 0)
   assert.equal(unpriced.totals.estimatedCost.unpricedTokens, 147)
   assert.deepEqual(unpriced.totals.estimatedCost.unpricedModels, ['p / m'])
+  assert.equal(unpriced.projects[0].cost, null)
 })
 
 test('cache hit rate counts cache writes in the prompt denominator', () => {

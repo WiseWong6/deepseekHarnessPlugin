@@ -2,13 +2,13 @@
   "version": 1,
   "updatedAt": "2026-12-17",
   "unit": "per 1M tokens",
-  "baseCurrency": "USD",
+  "baseCurrency": "CNY",
   "fx": {
     "USD": 1,
     "CNY": 7.2
   },
-  "fxNote": "CNY 为静态估算汇率（1 USD = 7.2 CNY），仅用于把人民币报价折算成 USD 汇总；可按需要修改。",
-  "note": "官方公开的标准按量计费原价（List Price），单位为每百万 tokens，不含活动折扣、代金券、税费。表中的 cacheWrite 同时用于未单列写入价的模型按标准输入价兜底。估算不等于账单。",
+  "fxNote": "默认以人民币 CNY 汇总；美元报价按静态估算汇率 1 USD = 7.2 CNY 折算。fx 表是每 1 USD 对应的币种单位数，可按需要修改。",
+  "note": "官方公开的标准按量计费原价（List Price），单位为每百万 tokens，不含活动折扣、代金券、税费。表中的 cacheWrite 同时用于未单列写入价的模型按标准输入价兜底。仅作估算，不等同实际账单。",
   "models": [
     {
       "vendor": "OpenAI",

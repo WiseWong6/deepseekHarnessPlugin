@@ -90,7 +90,7 @@ test('summary route exposes and filters inferred directory workspaces', async ()
     const pricingResponse = await routes.get(ROUTE_PRICING)(new Request('http://local' + ROUTE_PRICING))
     assert.equal(pricingResponse.status, 200)
     const priceBook = await pricingResponse.json()
-    assert.equal(priceBook.baseCurrency, 'USD')
+    assert.equal(priceBook.baseCurrency, 'CNY')
     assert.ok(priceBook.entries.some((entry) => entry.model === 'gpt-6-astra'))
     assert.equal((await routes.get(ROUTE_PRICING)(new Request('http://local' + ROUTE_PRICING, { method: 'POST' }))).status, 405)
 
@@ -99,7 +99,7 @@ test('summary route exposes and filters inferred directory workspaces', async ()
     const all = await get('days=30')
     assert.equal(all.status, 200)
     assert.equal(all.body.pricing.updatedAt, '2026-12-17')
-    assert.equal(all.body.totals.estimatedCost.currency, 'USD')
+    assert.equal(all.body.totals.estimatedCost.currency, 'CNY')
     assert.deepEqual(all.body.workspaces.map((workspace) => [workspace.id, workspace.title, workspace.kind]), [
       ['w1', 'Registered', 'workspace'],
       ['dir:/tmp/cli', 'cli', 'directory'],

@@ -48,6 +48,7 @@ test('price book rejects invalid or ambiguous configuration', () => {
 test('bundled price table covers every model observed in local logs and leaves unknown stealth models unpriced', () => {
   const raw = JSON.parse(fs.readFileSync(new URL('../pricing.json', import.meta.url), 'utf8'))
   const pricing = createPricing(raw)
+  assert.equal(pricing.baseCurrency, 'CNY')
   assert.ok(['OpenAI', 'Anthropic', 'Google', 'MiniMax', 'Zhipu GLM', 'DeepSeek', 'Kimi', 'Alibaba Qwen'].every((vendor) => pricing.public.entries.some((entry) => entry.vendor === vendor)))
 
   const expected = {
@@ -73,13 +74,24 @@ test('bundled price table covers every model observed in local logs and leaves u
   assert.equal(pricing.resolve('openrouter / stealth/space-bunny-alpha'), null)
   // Real cache-write rates are materially different from input or read rates.
   const astra = pricing.resolve('openai / gpt-6-astra')
-  assert.deepEqual(astra.base, { input: 10, output: 50, cacheRead: 1, cacheWrite: 12.5 })
-  // CNY list prices remain visible alongside their USD-equivalent estimate rates.
+  assert.equal(astra.currency, 'USD')
+  near(astra.base.input, 10 * 7.2)
+  near(astra.base.output, 50 * 7.2)
+  near(astra.base.cacheRead, 1 * 7.2)
+  near(astra.base.cacheWrite, 12.5 * 7.2)
+  // CNY list prices remain visible alongside their CNY-equivalent estimate rates.
   const glm = pricing.resolve('zai-coding-cn / glm-5.4')
   assert.equal(glm.currency, 'CNY')
   assert.equal(glm.input, 8)
-  near(glm.base.input, 8 / 7.2)
+  near(glm.base.input, 8)
   const kimi = pricing.resolve('kimi-k3.1-pro')
   assert.equal(kimi.output, 68)
   assert.equal(kimi.cacheWrite, 13)
+
+  // 30-day zai-coding-cn/glm-5.4 usage from local logs, at official CNY list rates:
+  // uncached input ¥8/M, output ¥28/M, cache hit ¥2/M, no separate cache write tokens.
+  const glmBuckets = [11_899_575, 2_219_301, 612_925_568, 0]
+  const expectedCny = (11_899_575 * 8 + 2_219_301 * 28 + 612_925_568 * 2) / 1_000_000
+  near(pricing.costOf('zai-coding-cn / glm-5.4', glmBuckets), expectedCny)
+  near(expectedCny, 1383.188164)
 })

@@ -92,6 +92,7 @@ window.__ModuleLoader__.load({
       'dur.noTiming': '暂无有效计时',
       'projects.title': '工作区分布',
       'projects.turns': '轮次',
+      'projects.cost': '费用',
       'projects.unassigned': '未归属工作区',
       'rank.models': '模型用量',
       'models.speed': '速率',
@@ -230,6 +231,7 @@ window.__ModuleLoader__.load({
       'dur.noTiming': 'No timing recorded',
       'projects.title': 'Workspace distribution',
       'projects.turns': 'Turns',
+      'projects.cost': 'Cost',
       'projects.unassigned': 'Unassigned workspace',
       'rank.models': 'Model usage',
       'models.speed': 'Rate',
@@ -364,9 +366,9 @@ window.__ModuleLoader__.load({
     }
 
     const CURRENCY_SYMBOLS = { USD: '$', CNY: '¥', EUR: '€', GBP: '£', JPY: '¥', HKD: 'HK$' }
-    function formatCost(value, currency = 'USD') {
+    function formatCost(value, currency = 'CNY') {
       if (value === null || value === undefined || !Number.isFinite(value)) return '—'
-      const code = String(currency || 'USD').toUpperCase()
+      const code = String(currency || 'CNY').toUpperCase()
       const symbol = CURRENCY_SYMBOLS[code] || (code + ' ')
       const abs = Math.abs(value)
       if (abs > 0 && abs < 0.0001) return symbol + '<0.0001'
@@ -855,7 +857,7 @@ window.__ModuleLoader__.load({
 
     function ModelSection({ tr, data }) {
       const [metric, setMetric] = useState('tokens')
-      const currency = data.pricing?.baseCurrency ?? data.totals?.estimatedCost?.currency ?? 'USD'
+      const currency = data.pricing?.baseCurrency ?? data.totals?.estimatedCost?.currency ?? 'CNY'
       const raw = data.models ?? []
       const items = raw
         .map((m) => ({
@@ -912,10 +914,11 @@ window.__ModuleLoader__.load({
 
     function ProjectSection({ tr, data }) {
       const [metric, setMetric] = useState('tokens')
+      const currency = data.pricing?.baseCurrency ?? data.totals?.estimatedCost?.currency ?? 'CNY'
       const projects = (data.projects ?? []).map((p) => ({
         ...p,
-        value: metric === 'tokens' ? p.tokens : p.turns,
-      })).sort((a, b) => (b.value ?? 0) - (a.value ?? 0))
+        value: metric === 'tokens' ? p.tokens : metric === 'cost' ? (p.cost ?? null) : p.turns,
+      })).sort((a, b) => (b.value ?? -1) - (a.value ?? -1) || b.tokens - a.tokens)
       return e('div', { className: 'hi-projects' },
         e('div', { className: 'hi-heading' },
           e('h2', null, tr('projects.title')),
@@ -923,12 +926,12 @@ window.__ModuleLoader__.load({
             label: tr('projects.title'),
             value: metric,
             onChange: setMetric,
-            options: [['tokens', tr('trend.token')], ['turns', tr('projects.turns')]],
+            options: [['tokens', tr('trend.token')], ['cost', tr('projects.cost')]],
           }),
         ),
         e(RankList, {
           items: projects.map((p) => ({ name: p.name, value: p.value })),
-          formatValue: metric === 'tokens' ? count : (v) => exact(v) + ' ' + tr('rank.turnSuffix'),
+          formatValue: metric === 'tokens' ? count : (v) => formatCost(v, currency),
           maxItems: 10,
         }),
       )
@@ -971,7 +974,7 @@ window.__ModuleLoader__.load({
         : tr('kpi.throughputTipEmpty')
       const estimatedCost = data.totals.estimatedCost ?? null
       const hasCost = Boolean(estimatedCost && estimatedCost.pricedModels > 0)
-      const costCurrency = estimatedCost?.currency ?? data.pricing?.baseCurrency ?? 'USD'
+      const costCurrency = estimatedCost?.currency ?? data.pricing?.baseCurrency ?? 'CNY'
       const costTokenTotal = estimatedCost ? estimatedCost.pricedTokens + estimatedCost.unpricedTokens : 0
       const costCoverage = costTokenTotal > 0 ? ((estimatedCost.pricedTokens / costTokenTotal) * 100).toFixed(1) : '0.0'
       const costTip = hasCost
@@ -1265,7 +1268,7 @@ window.__ModuleLoader__.load({
           return { input: '', output: clip(jsonText(node.data ?? node.type ?? '')) }
       }
     }
-    function nodeFields(node, tr, priceLookup = null, currency = 'USD') {
+    function nodeFields(node, tr, priceLookup = null, currency = 'CNY') {
       const fields = []
       const add = (label, value) => { if (value !== undefined && value !== null && value !== '') fields.push([label, String(value)]) }
       if (typeof node.turn === 'number') add(tr('traj.field.turn'), node.turn)
@@ -1303,7 +1306,7 @@ window.__ModuleLoader__.load({
       return fields
     }
 
-    function buildTurnModel(snapshot, tr, priceLookup = null, currency = 'USD') {
+    function buildTurnModel(snapshot, tr, priceLookup = null, currency = 'CNY') {
       const rounds = new Map()
       const ensure = (turn) => {
         let round = rounds.get(turn)
@@ -1490,7 +1493,7 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function trajChartScale(metric, rounds, currency = 'USD') {
+    function trajChartScale(metric, rounds, currency = 'CNY') {
       if (metric === 'cacheHitRate') {
         return { top: 1, label: (v) => percent(v, 0) }
       }
@@ -1515,7 +1518,7 @@ window.__ModuleLoader__.load({
       return { top, label: count }
     }
 
-    function TrajectoryBars({ tr, rounds, metric, selectedTurn, onHover, onSelect, currency = 'USD' }) {
+    function TrajectoryBars({ tr, rounds, metric, selectedTurn, onHover, onSelect, currency = 'CNY' }) {
       const scale = useMemo(() => trajChartScale(metric, rounds, currency), [metric, rounds, currency])
       return e('div', { className: 'hi-tchart', role: 'group', 'aria-label': tr('traj.overview') },
         e('div', { className: 'hi-tchart-axis', 'aria-hidden': true },
@@ -1561,7 +1564,7 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function TrajectoryDetail({ tr, node, priceLookup = null, currency = 'USD' }) {
+    function TrajectoryDetail({ tr, node, priceLookup = null, currency = 'CNY' }) {
       const [copied, setCopied] = useState(false)
       const io = useMemo(() => node ? nodeIO(node) : { input: '', output: '' }, [node])
       const fields = useMemo(() => node ? nodeFields(node, tr, priceLookup, currency) : [], [node, tr, priceLookup, currency])
@@ -1623,7 +1626,7 @@ window.__ModuleLoader__.load({
         return () => { cancelled = true }
       }, [])
       const priceLookup = useMemo(() => buildPriceLookup(priceBook), [priceBook])
-      const currency = priceBook?.baseCurrency || 'USD'
+      const currency = priceBook?.baseCurrency || 'CNY'
       const rounds = useMemo(() => buildTurnModel(snapshot, tr, priceLookup, currency), [snapshot, tr, priceLookup, currency])
       const [metric, setMetric] = useState('durationMs')
       const [hoveredTurn, setHoveredTurn] = useState(null)
