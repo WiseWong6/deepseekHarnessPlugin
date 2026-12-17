@@ -1,9 +1,21 @@
 {
-  "name": "@local/dsh-insight",
-  "version": "0.1.0",
-  "private": true,
-  "description": "DeepSeek Harness 的全局数据看板与轨迹洞察视图",
+  "name": "dsh-plugin-insight",
+  "version": "0.2.0",
+  "description": "DeepSeek Harness 全局数据看板与轨迹可视化插件",
+  "license": "MIT",
   "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/WiseWong6/deepseekHarnessPlugin.git",
+    "directory": "plugins/insight"
+  },
+  "keywords": [
+    "deepseek-harness",
+    "dsh-plugin",
+    "dashboard",
+    "trajectory",
+    "analytics"
+  ],
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",
@@ -17,9 +29,7 @@
     "cordis.patch.yml",
     "locale/*.json",
     "icon.svg",
-    "README.md",
-    "test",
-    "docs"
+    "README.md"
   ],
   "scripts": {
     "check": "node --check index.js && node --check client.js && node --check lib/aggregate.js && node --test test/*.test.mjs",

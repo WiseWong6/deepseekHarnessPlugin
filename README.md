@@ -1,25 +1,49 @@
-# 洞察 · DeepSeek Harness 插件
+# DeepSeek Harness Plugins
 
-给 DeepSeek Harness 增加一个**全局数据看板**和一个**轨迹洞察**会话视图。数据只读自本机 DSH 会话日志，不修改会话、不发送对话正文。
+DeepSeek Harness 自研插件集合。本仓库按插件分目录组织，每个插件均可独立安装到 DeepSeek Harness Desktop / Web。
 
-## 使用
+## 插件列表
 
-- **数据看板**：左侧栏「数据看板」。默认近 30 天、全部工作区；可切换今天 / 近 7 天 / 近 30 天与单个工作区。包含活跃会话、对话轮次、Token 构成、工具调用、累计耗时，每日 / 分时用量、7×24 活跃时段、耗时分布、工作区分布、模型 / 模式 / 技能 / 工具排行。
-- **轨迹洞察**：打开任意会话，在「轨迹」旁点「轨迹洞察」。顶部是已加载轨迹的轮次、耗时、Token、工具调用和按轮柱状图；左侧是轮次与节点目录，右侧是选中节点的详情。点右上角「原始轨迹 ↗」回到 DSH 原生事件账本。
-- 插件加载后即在后台预热缓存；预热完成后打开看板为亚秒级（实测约 0.2–0.3 秒）。只有冷启动（预热未完成）时才需要整段扫描本机会话日志。
+| 插件目录 | 包名 | 功能 | 说明 |
+|---|---|---|---|
+| [plugins/insight](./plugins/insight) | `dsh-plugin-insight` | 数据看板 & 轨迹可视化 | 左侧栏全局数据看板（Token / 缓存命中 / 平均输出速率 / 每日用量 / 活跃时段 / 耗时分布 / 多维排行）与会话内「轨迹洞察」按轮可视化视图 |
 
-## 口径
+---
 
-- 看板默认包含全部来源的会话（含 `subagent` 与 `side`）；按轮次开始时间归集到本地日历。
-- Token = 无缓存输入 + 输出 + 缓存读 + 缓存写。缺失用量显示 `—`，不按 0 计。
-- 「累计耗时」为已结束轮次开始到结束的时间之和；「耗时分布」中的模型、工具、其他是不同维度的分段，可能相互重叠。
-- 轨迹洞察顶部指标只覆盖当前视图已加载的轨迹窗口；完整事件账本见「原始轨迹」。
-- 看板读取 `~/.dsh/sessions` 的权威日志；Host 侧为每个会话保留可续算的折叠器，revision 变化时只读取新增事件尾部。热缓存请求立即返回上次快照并在后台增量扫描，完成后页面自动补拉；点「刷新」强制全量重扫。
+## 快速安装（给其他人使用）
 
-## 开发
+### 方式一：在 DeepSeek Harness 界面中直接安装（推荐）
 
-- 宿主端：`index.js`（注册已认证的只读 `GET /api/dsh-insight/summary`）与 `lib/aggregate.js`（纯聚合）。
-- 浏览器端：`client.js`（`conversation.view` 的 `insight` 页签、`main` 面板与 `sidebar.panellist` 入口）。
-- 单元测试：`npm test`（Node 内置测试运行器）。
-- 安装：在插件页「添加插件」选择本目录，或由 Creator / 插件管理安装此 bundle。
-- 验证记录：`docs/VERIFICATION.md`。
+1. 打开 DeepSeek Harness → 左侧边栏 **「插件」** → 点击 **「添加插件」**。
+2. 在输入框中填入 GitHub 子目录安装地址：
+   ```text
+   github:WiseWong6/deepseekHarnessPlugin#path:plugins/insight
+   ```
+   > 若使用 HTTPS 完整形式，也可填：
+   > `https://github.com/WiseWong6/deepseekHarnessPlugin.git#path:plugins/insight`
+3. 点击 **「安装」**，等待完成并自动启用。
+
+### 方式二：通过 CLI 安装
+
+```bash
+dsh plugin add "github:WiseWong6/deepseekHarnessPlugin#path:plugins/insight"
+```
+
+### 方式三：克隆到本地开发 / 安装
+
+```bash
+git clone https://github.com/WiseWong6/deepseekHarnessPlugin.git
+```
+
+然后在 DeepSeek Harness **「添加插件」** 中直接填入本地路径：`<克隆目录>/plugins/insight`。
+
+---
+
+## 本地开发与校验
+
+进入对应插件目录执行语法检查与单元测试：
+
+```bash
+cd plugins/insight
+npm run check
+```

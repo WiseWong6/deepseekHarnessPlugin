@@ -121,6 +121,12 @@ function finalizeTurns(turns) {
         turns: 0,
         tokens: ZERO_BUCKETS(),
         measuredTurns: 0,
+        cacheReadTokens: 0,
+        cachePromptTokens: 0,
+        cacheMeasuredTurns: 0,
+        throughputOutputTokens: 0,
+        throughputLlmMs: 0,
+        throughputMeasuredTurns: 0,
         durationMs: 0,
         timedTurns: 0,
         llmMs: 0,
@@ -129,13 +135,29 @@ function finalizeTurns(turns) {
         tools: {},
         skills: {},
         heat: {},
+        heatTokens: {},
         models: {},
       }
       hours.set(key, hour)
     }
     hour.turns += 1
     addTokens(hour.tokens, turn.tokens)
-    if (turn.measured) hour.measuredTurns += 1
+    if (turn.measured) {
+      hour.measuredTurns += 1
+      const promptTokens = turn.tokens[0] + turn.tokens[2]
+      if (promptTokens > 0) {
+        hour.cacheReadTokens += turn.tokens[2]
+        hour.cachePromptTokens += promptTokens
+        hour.cacheMeasuredTurns += 1
+      }
+      if (turn.tokens[1] > 0 && turn.llmMs > 0) {
+        hour.throughputOutputTokens += turn.tokens[1]
+        hour.throughputLlmMs += turn.llmMs
+        hour.throughputMeasuredTurns += 1
+      }
+      const turnTotal = bucketTotal(turn.tokens)
+      if (turnTotal > 0) bump(hour.heatTokens, String(heatSlot(turn.start)), turnTotal)
+    }
     if (turn.end !== null && turn.end >= turn.start) {
       hour.durationMs += turn.end - turn.start
       hour.timedTurns += 1
@@ -149,6 +171,26 @@ function finalizeTurns(turns) {
     mergeModels(hour.models, turn.models)
   }
   return hours
+}
+
+/** Serialize per-hour buckets into a compact JSON-friendly array. */
+export function serializeHours(hours) {
+  const entries = hours instanceof Map ? [...hours.entries()] : Array.isArray(hours) ? hours : []
+  return entries.map(([hourTime, hour]) => [hourTime, hour])
+}
+
+/** Restore serialized per-hour buckets; returns null if schema is outdated/corrupt. */
+export function deserializeHours(raw) {
+  if (!Array.isArray(raw)) return null
+  const map = new Map()
+  for (const pair of raw) {
+    if (!Array.isArray(pair) || pair.length !== 2) return null
+    const [hourTime, hour] = pair
+    if (typeof hourTime !== 'number' || !hour || typeof hour !== 'object') return null
+    if (typeof hour.throughputLlmMs !== 'number' || typeof hour.cachePromptTokens !== 'number') return null
+    map.set(hourTime, hour)
+  }
+  return map
 }
 
 /**
@@ -354,6 +396,12 @@ function emptyTotals() {
     turns: 0,
     tokens: ZERO_BUCKETS(),
     measuredTurns: 0,
+    cacheReadTokens: 0,
+    cachePromptTokens: 0,
+    cacheMeasuredTurns: 0,
+    throughputOutputTokens: 0,
+    throughputLlmMs: 0,
+    throughputMeasuredTurns: 0,
     durationMs: 0,
     timedTurns: 0,
     llmMs: 0,
@@ -362,6 +410,8 @@ function emptyTotals() {
     tools: {},
     skills: {},
     heat: new Array(HEAT_SLOTS).fill(0),
+    heatTokens: new Array(HEAT_SLOTS).fill(0),
+    heatHasTokens: new Array(HEAT_SLOTS).fill(false),
   }
 }
 
@@ -407,6 +457,12 @@ export function buildDashboard({
       totals.turns += hour.turns
       addTokens(totals.tokens, hour.tokens)
       totals.measuredTurns += hour.measuredTurns
+      totals.cacheReadTokens += hour.cacheReadTokens ?? 0
+      totals.cachePromptTokens += hour.cachePromptTokens ?? 0
+      totals.cacheMeasuredTurns += hour.cacheMeasuredTurns ?? 0
+      totals.throughputOutputTokens += hour.throughputOutputTokens ?? 0
+      totals.throughputLlmMs += hour.throughputLlmMs ?? 0
+      totals.throughputMeasuredTurns += hour.throughputMeasuredTurns ?? 0
       totals.durationMs += hour.durationMs
       totals.timedTurns += hour.timedTurns
       totals.llmMs += hour.llmMs
@@ -415,6 +471,13 @@ export function buildDashboard({
       addMap(totals.tools, hour.tools)
       addMap(totals.skills, hour.skills)
       for (const [slot, count] of Object.entries(hour.heat)) totals.heat[Number(slot)] += count
+      if (hour.heatTokens) {
+        for (const [slot, count] of Object.entries(hour.heatTokens)) {
+          const idx = Number(slot)
+          totals.heatTokens[idx] += count
+          totals.heatHasTokens[idx] = true
+        }
+      }
       for (const [name, stats] of Object.entries(hour.models)) {
         let model = models.get(name)
         if (!model) model = models.set(name, { name, tokens: 0, calls: 0 }).get(name)
@@ -459,8 +522,14 @@ export function buildDashboard({
     cacheWrite: totals.tokens[3],
     total: tokenTotal,
   } : null
-  const cacheDenominator = totals.tokens[0] + totals.tokens[2]
-  const cacheHitRate = cacheDenominator > 0 ? totals.tokens[2] / cacheDenominator : null
+  const cacheDenominator = totals.cachePromptTokens > 0
+    ? totals.cachePromptTokens
+    : totals.tokens[0] + totals.tokens[2]
+  const cacheReadSum = totals.cachePromptTokens > 0 ? totals.cacheReadTokens : totals.tokens[2]
+  const cacheHitRate = cacheDenominator > 0 ? Math.min(1, cacheReadSum / cacheDenominator) : null
+  const outputTokensPerSec = totals.throughputLlmMs > 0
+    ? totals.throughputOutputTokens / (totals.throughputLlmMs / 1000)
+    : null
 
   const sorted = (object) => Object.entries(object)
     .map(([name, value]) => ({ name, value }))
@@ -492,6 +561,18 @@ export function buildDashboard({
       toolCalls: totals.toolCalls,
       durationMs: totals.timedTurns > 0 ? durationTotal : null,
       cacheHitRate,
+      cache: {
+        hitRate: cacheHitRate,
+        cacheReadTokens: cacheReadSum,
+        promptTokens: cacheDenominator,
+        measured: totals.cacheMeasuredTurns,
+      },
+      throughput: {
+        outputTokensPerSec,
+        outputTokens: totals.throughputOutputTokens,
+        modelMs: totals.throughputLlmMs,
+        measured: totals.throughputMeasuredTurns,
+      },
     },
     buckets: buckets.map((bucket) => ({
       label: bucket.label,
@@ -499,6 +580,7 @@ export function buildDashboard({
       durationMs: bucket.timed > 0 ? bucket.durationMs : null,
     })),
     heat: totals.heat,
+    heatTokens: totals.heatTokens.map((value, idx) => (totals.heatHasTokens[idx] ? value : null)),
     duration: {
       llmMs: totals.llmMs,
       toolMs: totals.toolMs,

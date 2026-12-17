@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Dashboard & Trajectory Insight",
+    "description": "Adds a global Data Dashboard to the sidebar and a Trajectory Insight tab to conversations with per-turn duration, tokens, cache hit rate, throughput, and structured tool I/O. Read-only over local DeepSeek Harness sessions."
+  }
+}
