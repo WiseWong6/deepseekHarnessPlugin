@@ -15,7 +15,7 @@ DeepSeek Harness 的只读洞察插件：在左侧栏增加全局**「数据看�
 - **7×24 活跃时段热力图**：按星期与小时展示工具调用热度，悬停查看精确调用次数与 Token。
 - **耗时分布 & 工作区分布**：SVG 正圆环展示模型 / 工具 / 其他耗时占比；工作区分布支持 `Token / 轮次` 切换。
 - **多维排行**：模型用量（占两列，支持按 Token / 速率 / 缓存切换）、技能加载、工具调用排行。
-- **持久化增量缓存**：聚合结果自动缓存到 `~/.dsh/cache/dsh-insight-v3.json`，仅对变更会话做并发增量扫描，配合前端视图缓存实现秒开。
+- **持久化增量缓存**：聚合结果自动缓存到 `~/.dsh/cache/dsh-insight-v4.json`，仅对变更会话做并发增量扫描，配合前端视图缓存实现秒开。
 
 ### 2. 轨迹洞察
 在任意会话顶部点击 **「轨迹洞察」** 页签（随时可点顶部原生 **「轨迹」** 查看原始事件账本）：
@@ -36,7 +36,7 @@ github:WiseWong6/deepseekHarnessPlugin#path:plugins/insight
 ## 统计口径
 
 - Token = 无缓存输入 + 输出 + 缓存读 + 缓存写；缺失样本显示 `—`，不以 0 充数。
-- 缓存命中率 = `cacheRead / (uncachedInput + cacheRead)`（按有效轮加权）。
+- 缓存命中率 = `cacheRead / (uncachedInput + cacheRead + cacheWrite)`（按有效轮加权，与 DSH 原生统计口径一致；cacheWrite 是未命中后写入缓存的部分，不能从分母中排除）。
 - 平均输出速率 = `outputTokens / (llmMs / 1000)`（仅统计同时具备输出 Token 与净模型耗时的轮次）。
 - 每日/分时用量按轮次开始时间归集到本地日历。
 

@@ -159,7 +159,8 @@ function finalizeTurns(turns) {
     addTokens(hour.tokens, turn.tokens)
     if (turn.measured) {
       hour.measuredTurns += 1
-      const promptTokens = turn.tokens[0] + turn.tokens[2]
+      // Prompt tokens = uncached input + cache read + cache write; the three buckets are disjoint.
+      const promptTokens = turn.tokens[0] + turn.tokens[2] + turn.tokens[3]
       if (promptTokens > 0) {
         hour.cacheReadTokens += turn.tokens[2]
         hour.cachePromptTokens += promptTokens
@@ -314,7 +315,8 @@ export function createSessionFold() {
               if (!model) model = turn.models[name] = emptyModelStats()
               model.tokens += bucketTotal(buckets)
               model.calls += 1
-              const promptTokens = buckets[0] + buckets[2]
+              // Every prompt bucket counts in the denominator: cache writes are misses, not hits.
+              const promptTokens = buckets[0] + buckets[2] + buckets[3]
               if (promptTokens > 0) {
                 model.cacheReadTokens += buckets[2]
                 model.cachePromptTokens += promptTokens
@@ -565,7 +567,7 @@ export function buildDashboard({
   } : null
   const cacheDenominator = totals.cachePromptTokens > 0
     ? totals.cachePromptTokens
-    : totals.tokens[0] + totals.tokens[2]
+    : totals.tokens[0] + totals.tokens[2] + totals.tokens[3]
   const cacheReadSum = totals.cachePromptTokens > 0 ? totals.cacheReadTokens : totals.tokens[2]
   const cacheHitRate = cacheDenominator > 0 ? Math.min(1, cacheReadSum / cacheDenominator) : null
   const outputTokensPerSec = totals.throughputLlmMs > 0

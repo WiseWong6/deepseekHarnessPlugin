@@ -313,7 +313,10 @@ window.__ModuleLoader__.load({
     function percent(value, digits = 1) {
       if (value === null || value === undefined || !Number.isFinite(value)) return '—'
       const clamped = Math.min(1, Math.max(0, value)) * 100
-      return Number(clamped.toFixed(digits)) + '%'
+      const rounded = Number(clamped.toFixed(digits))
+      // Never round a non-perfect ratio up to 100%; only an exact 1 is a perfect hit rate.
+      if (rounded >= 100 && clamped < 100) return '>' + Number((100 - 10 ** -digits).toFixed(digits)) + '%'
+      return rounded + '%'
     }
     function formatSpeed(rate) {
       if (rate === null || rate === undefined || !Number.isFinite(rate)) return '—'
@@ -847,7 +850,7 @@ window.__ModuleLoader__.load({
       const cache = data.totals.cache ?? {
         hitRate: data.totals.cacheHitRate ?? null,
         cacheReadTokens: tokens?.cacheRead ?? 0,
-        promptTokens: (tokens?.uncachedInput ?? 0) + (tokens?.cacheRead ?? 0),
+        promptTokens: (tokens?.uncachedInput ?? 0) + (tokens?.cacheRead ?? 0) + (tokens?.cacheWrite ?? 0),
         measured: coverage.measuredTurns,
       }
       const throughput = data.totals.throughput ?? null
@@ -1267,7 +1270,7 @@ window.__ModuleLoader__.load({
         if (round.llmMs === 0 && reqLlmMs > 0) round.llmMs = reqLlmMs
         if (round.measured) {
           round.tokens = round.inputTokens + round.outputTokens + round.cacheReadTokens + round.cacheWriteTokens
-          const promptTokens = round.inputTokens + round.cacheReadTokens
+          const promptTokens = round.inputTokens + round.cacheReadTokens + round.cacheWriteTokens
           if (promptTokens > 0) round.cacheHitRate = Math.min(1, round.cacheReadTokens / promptTokens)
           if (round.outputTokens > 0 && round.llmMs > 0) {
             round.outputTokensPerSec = round.outputTokens / (round.llmMs / 1000)
@@ -1555,7 +1558,7 @@ window.__ModuleLoader__.load({
           tools += r.toolCalls
           if (r.durationMs !== null) { durationMs += r.durationMs; timed += 1 }
           if (r.tokens !== null) { tokens += r.tokens; measured += 1 }
-          const prompt = r.inputTokens + r.cacheReadTokens
+          const prompt = r.inputTokens + r.cacheReadTokens + r.cacheWriteTokens
           if (r.measured && prompt > 0) { cacheRead += r.cacheReadTokens; cachePrompt += prompt; cacheMeasured += 1 }
           if (r.measured && r.outputTokens > 0 && r.llmMs > 0) { outTok += r.outputTokens; llmMs += r.llmMs; speedMeasured += 1 }
         }

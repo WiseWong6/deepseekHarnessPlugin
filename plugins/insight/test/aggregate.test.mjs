@@ -147,6 +147,38 @@ test('buildDashboard filters by local range and workspace, never uses null for m
   assert.equal(selected.totals.durationMs, null)
 })
 
+test('cache hit rate counts cache writes in the prompt denominator', () => {
+  const input = 5378
+  const cacheRead = 86142201
+  const cacheWrite = 5200993
+  const prompt = input + cacheRead + cacheWrite
+  const hours = scanSession([
+    ev('turn/start', 1, T0, { turn: 1 }),
+    ev('step/start', 2, T0 + 100, { turn: 1, step: 1 }),
+    ev('assistant/message', 3, T0 + 400, {
+      turn: 1, step: 1,
+      message: { source: { provider: 'cchub', model: 'qwen4-max' } },
+      usage: { inputTokens: input, outputTokens: 500, cacheReadTokens: cacheRead, cacheWriteTokens: cacheWrite },
+    }),
+    ev('turn/end', 4, T0 + 500, { turn: 1, reason: { kind: 'completed' } }),
+  ])
+  const hour = [...hours.values()][0]
+  assert.equal(hour.cacheReadTokens, cacheRead)
+  assert.equal(hour.cachePromptTokens, prompt)
+
+  const result = buildDashboard({
+    now: new Date(2026, 11, 16, 20).getTime(),
+    days: 1,
+    sessionEntries: [{ header: { id: 'cache-write' }, hours }],
+  })
+  const expected = cacheRead / prompt
+  assert.equal(result.totals.cache.promptTokens, prompt)
+  assert.ok(Math.abs(result.totals.cache.hitRate - expected) < 1e-12)
+  assert.equal(result.models[0].cachePromptTokens, prompt)
+  assert.ok(Math.abs(result.models[0].cacheHitRate - expected) < 1e-12)
+  assert.ok(Math.abs(result.models[0].cacheHitRate - 0.9430054473101123) < 1e-12)
+})
+
 test('incremental fold across chunk boundaries equals a full scan', () => {
   const events = sample()
   const cut = 5 // tool/call c1 lands in the first chunk, its result in the second
