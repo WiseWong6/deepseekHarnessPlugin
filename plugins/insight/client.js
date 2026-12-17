@@ -533,6 +533,35 @@ window.__ModuleLoader__.load({
       )
     }
 
+    /** Clean even Y-axis ceiling >= peak so top (100%) and mid (50%) gridlines are exact, readable numbers. */
+    function niceAxisTop(peak, mode) {
+      if (!Number.isFinite(peak) || peak <= 0) return 0
+      if (mode === 'duration') {
+        let step
+        if (peak >= 36_000_000) {
+          const hours = peak / 3_600_000
+          step = (10 ** Math.max(0, Math.floor(Math.log10(hours)) - 1)) * 3_600_000
+        } else if (peak >= 7_200_000) {
+          step = 1_800_000
+        } else if (peak >= 3_600_000) {
+          step = 900_000
+        } else if (peak >= 600_000) {
+          step = 300_000
+        } else if (peak >= 60_000) {
+          step = 30_000
+        } else if (peak >= 10_000) {
+          step = 5_000
+        } else if (peak >= 1_000) {
+          step = 1_000
+        } else {
+          step = 10 ** Math.max(0, Math.floor(Math.log10(peak)) - 1)
+        }
+        return Math.ceil(peak / (2 * step)) * 2 * step
+      }
+      const step = 10 ** Math.max(0, Math.floor(Math.log10(peak)) - 1)
+      return Math.ceil(peak / (2 * step)) * 2 * step
+    }
+
     /** Bar chart aligned with remote-multi-agent: shared baseline, Y-axis gridlines, non-overlapping X ticks. */
     function TrendSection({ tr, data }) {
       const [metric, setMetric] = useState('tokens')
@@ -544,6 +573,7 @@ window.__ModuleLoader__.load({
       const title = hourly ? tr('trend.hourly') : tr('trend.daily')
       const values = buckets.map((bucket) => useTokens ? bucket.tokens : bucket.durationMs)
       const peak = Math.max(0, ...values.map((v) => v ?? 0))
+      const axisTop = niceAxisTop(peak, useTokens ? 'tokens' : 'duration')
       const pick = selected !== null && selected < buckets.length ? selected : Math.max(0, values.findLastIndex((v) => v !== null))
       const read = hover !== null && hover < buckets.length ? hover : pick
       const stride = hourly ? 6 : values.length <= 7 ? 1 : 7
@@ -571,18 +601,18 @@ window.__ModuleLoader__.load({
           onMouseLeave: () => setHover(null),
           onBlur: () => setHover(null),
         },
-          peak > 0 && [0.85, 0.45].map((ratio) => e('span', {
-            key: ratio,
+          axisTop > 0 && [[0, axisTop], [50, axisTop / 2]].map(([topPct, labelVal]) => e('span', {
+            key: topPct,
             className: 'hi-gridline',
-            style: { bottom: (ratio * 100) + '%' },
-          }, e('span', null, fmtAxis(Math.round(peak * ratio / 0.87))))),
+            style: { top: topPct + '%' },
+          }, e('span', null, fmtAxis(labelVal)))),
           !hasAny && e('span', { className: 'hi-plot-empty' }, useTokens ? tr('trend.noData') : tr('trend.noTiming')),
           buckets.map((bucket, i) => {
             const v = values[i] ?? null
             const isFirst = i === 0
             const isLast = i === buckets.length - 1
             const showTick = isLast || (i % stride === 0 && (stride === 1 || i < buckets.length - 2))
-            const barPct = v !== null && peak > 0 ? Math.max(0, v / peak * 87) : 0
+            const barPct = v !== null && v > 0 && axisTop > 0 ? Math.min(100, (v / axisTop) * 100) : 0
             const tip = bucket.label + ' · ' + (useTokens ? exact(v) + ' Token' : elapsed(v))
             const tickText = hourly ? bucket.label.slice(0, 2) + '时' : bucket.label
             return e('button', {
@@ -597,7 +627,7 @@ window.__ModuleLoader__.load({
               onMouseEnter: () => setHover(i),
               onFocus: () => setHover(i),
             },
-              v !== null && e('i', { className: 'hi-plot-bar', style: { height: barPct + '%' } }),
+              v !== null && v > 0 && e('i', { className: 'hi-plot-bar', style: { height: barPct + '%' } }),
               showTick && e('span', { className: 'hi-plot-tick', 'aria-hidden': true }, tickText),
             )
           }),
@@ -1763,24 +1793,27 @@ window.__ModuleLoader__.load({
 .hi-slash { color: var(--hi-line-2); }
 
 /* Trend bar chart (RMA-aligned: unified baseline, left Y-axis, bottom-anchored X ticks) */
+.hi-trend, .hi-heat-wrap { display: flex; flex-direction: column; min-width: 0; }
 .hi-plot {
-  display: flex; position: relative;
-  margin: 14px 0 22px 46px; width: calc(100% - 46px); height: 118px;
+  display: flex; align-items: stretch; position: relative;
+  flex: 1 0 118px;
+  margin: 6px 0 24px 46px; width: calc(100% - 46px);
   border-bottom: 1px solid var(--hi-line-2);
   font: 10.5px var(--hi-mono); color: var(--hi-muted);
 }
 .hi-plot-empty { position: absolute; inset: 0; display: grid; place-items: center; font: 12px var(--font-body, sans-serif); color: var(--hi-muted); pointer-events: none; }
-.hi-gridline { position: absolute; left: 0; right: 0; border-bottom: 1px dashed var(--hi-line); pointer-events: none; }
+.hi-gridline { position: absolute; left: 0; right: 0; height: 0; border-top: 1px dashed var(--hi-line); pointer-events: none; }
 .hi-gridline span {
-  position: absolute; right: calc(100% + 7px); top: 0; transform: translateY(-50%);
+  position: absolute; right: calc(100% + 7px); top: -0.5px; transform: translateY(-50%);
   font-size: 10px; color: var(--hi-muted); white-space: nowrap;
 }
 .hi-plot-col {
-  position: relative; display: flex; flex: 1 1 0; min-width: 0; height: 100%;
+  position: relative; display: flex; flex: 1 1 0; min-width: 0;
   align-items: flex-end; justify-content: center;
   padding: 0; border: 0; background: transparent; cursor: pointer;
 }
 .hi-plot-bar {
+  position: absolute; bottom: 0; left: 50%; transform: translateX(-50%);
   display: block; width: 56%; max-width: 26px; min-height: 2px;
   background: #94a3b8; border-radius: 2px 2px 0 0; transition: background-color 100ms ease;
 }
@@ -1800,7 +1833,7 @@ window.__ModuleLoader__.load({
 .hi-heat-scale i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; background: var(--dsw-alias-bg-layer-2, #f1f5f9); }
 .hi-heat-grid {
   display: grid; grid-template-columns: repeat(24, minmax(0, 1fr)); gap: 4px;
-  margin: 14px 0 24px; padding-left: 22px; width: 100%; position: relative;
+  margin: 6px 0 24px; padding-left: 22px; width: 100%; position: relative;
   font-size: 10.5px; color: var(--hi-muted);
 }
 .hi-heat-cell {
@@ -2016,6 +2049,7 @@ window.__ModuleLoader__.load({
 }
 @container (max-width: 860px) {
   .hi-grid-2 { grid-template-columns: 1fr; }
+  .hi-plot { flex-basis: 132px; }
   .hi-traj-body { grid-template-columns: 1fr; height: auto; }
   .hi-traj-nav { padding-right: 0; border-right: 0; overflow: visible; }
   .hi-detail-pane { overflow: visible; }
