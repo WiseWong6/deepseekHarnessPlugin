@@ -458,6 +458,171 @@ function addMap(target, source, factor = 1) {
   for (const [key, value] of Object.entries(source)) target[key] = (target[key] ?? 0) + value * factor
 }
 
+/** Synthetic dashboard workspace ids for sessions grouped by their recorded cwd. */
+export const DIRECTORY_WORKSPACE_PREFIX = 'dir:'
+export const UNASSIGNED_WORKSPACE_ID = 'unassigned'
+
+/** Normalize a recorded directory path for grouping, without touching the filesystem. */
+export function normalizeDirectoryPath(value) {
+  if (typeof value !== 'string') return null
+  const trimmed = value.trim()
+  if (trimmed === '') return null
+  let normalized = trimmed.replace(/\\/g, '/').replace(/\/+$/, '')
+  if (normalized === '') return '/'
+  if (/^[A-Za-z]:$/.test(normalized)) normalized += '/'
+  return normalized
+}
+
+export function directoryWorkspaceId(directory) {
+  return DIRECTORY_WORKSPACE_PREFIX + directory
+}
+
+/**
+ * Shortest unique display titles for inferred directory workspaces.
+ *
+ * Prefer the basename; when two directories share one (or it collides with a
+ * registered workspace title) add parent segments until unique. The full path
+ * is the last resort, so no two directory groups ever display the same title.
+ */
+export function directoryWorkspaceTitles(directories, reserved = []) {
+  const used = new Set(reserved)
+  const entries = [...new Set(directories)].map((directory) => {
+    const normalized = normalizeDirectoryPath(directory) ?? directory
+    const segments = normalized.split('/').filter(Boolean)
+    const candidates = []
+    for (let take = 1; take <= segments.length; take += 1) candidates.push(segments.slice(-take).join('/'))
+    if (!candidates.includes(normalized)) candidates.push(normalized)
+    return { directory, candidates: [...new Set(candidates)], index: 0 }
+  })
+  const titles = new Map()
+  let pending = entries
+  while (pending.length > 0) {
+    const groups = new Map()
+    for (const entry of pending) {
+      const candidate = entry.candidates[Math.min(entry.index, entry.candidates.length - 1)]
+      const group = groups.get(candidate)
+      if (group === undefined) groups.set(candidate, [entry])
+      else group.push(entry)
+    }
+    const next = []
+    for (const [candidate, group] of groups) {
+      if (group.length === 1 && !used.has(candidate)) {
+        titles.set(group[0].directory, candidate)
+        used.add(candidate)
+        continue
+      }
+      for (const entry of group) {
+        if (entry.index < entry.candidates.length - 1) {
+          entry.index += 1
+          next.push(entry)
+          continue
+        }
+        let unique = candidate
+        let suffix = 2
+        while (used.has(unique)) {
+          unique = `${candidate} (${suffix})`
+          suffix += 1
+        }
+        titles.set(entry.directory, unique)
+        used.add(unique)
+      }
+    }
+    pending = next
+  }
+  return titles
+}
+
+/**
+ * Resolve every Session to a dashboard workspace.
+ *
+ * A Session first follows DSH's own workspace accounting (recorded sessionIds,
+ * then its canonical cwd, then its parent chain). Sessions the registry does
+ * not account for — headless/CLI runs never call attachSession, and Sessions
+ * in subdirectories are not members of a parent Workspace — fall back to a
+ * read-only directory group keyed by their recorded cwd. Only Sessions with no
+ * recorded cwd anywhere in their chain stay unattributed (null).
+ *
+ * @param workspaces ctx.workspaceRegistry.list() entities.
+ * @param records [{ header }] Session snapshots.
+ * @returns {{ ownerOf: Map<string, string | null>, directoryWorkspaces: object[] }}
+ */
+export function resolveWorkspaceOwnership(workspaces, records) {
+  const direct = new Map()
+  const byPath = new Map()
+  for (const workspace of workspaces) {
+    const directory = normalizeDirectoryPath(workspace.path)
+    if (directory !== null) byPath.set(directory, workspace.id)
+    for (const sessionId of workspace.sessionIds ?? []) direct.set(sessionId, workspace.id)
+  }
+  const headerById = new Map(records.map((record) => [record.header.id, record.header]))
+  const registryOwners = new Map()
+  const registryOwner = (id) => {
+    if (registryOwners.has(id)) return registryOwners.get(id)
+    const seen = new Set()
+    let current = id
+    let owner = null
+    while (current !== undefined && !seen.has(current)) {
+      seen.add(current)
+      if (direct.has(current)) {
+        owner = direct.get(current)
+        break
+      }
+      const header = headerById.get(current)
+      if (!header) break
+      const cwd = normalizeDirectoryPath(header.cwd)
+      if (cwd !== null && byPath.has(cwd)) {
+        owner = byPath.get(cwd)
+        break
+      }
+      current = header.parentSession
+    }
+    registryOwners.set(id, owner)
+    return owner
+  }
+  const recordedDirectory = (id) => {
+    const seen = new Set()
+    let current = id
+    while (current !== undefined && !seen.has(current)) {
+      seen.add(current)
+      const header = headerById.get(current)
+      if (!header) return null
+      const cwd = normalizeDirectoryPath(header.cwd)
+      if (cwd !== null) return cwd
+      current = header.parentSession
+    }
+    return null
+  }
+
+  const ownerOf = new Map()
+  const directories = new Set()
+  for (const record of records) {
+    const id = record.header.id
+    let owner = registryOwner(id)
+    if (owner === null) {
+      const directory = recordedDirectory(id)
+      if (directory !== null) {
+        directories.add(directory)
+        owner = directoryWorkspaceId(directory)
+      }
+    }
+    ownerOf.set(id, owner)
+  }
+
+  const sortedDirectories = [...directories].sort()
+  const reserved = new Set(workspaces
+    .map((workspace) => workspace.title)
+    .filter((title) => typeof title === 'string'))
+  const titles = directoryWorkspaceTitles(sortedDirectories, reserved)
+  const directoryWorkspaces = sortedDirectories.map((directory) => ({
+    id: directoryWorkspaceId(directory),
+    title: titles.get(directory) ?? directory,
+    kind: 'directory',
+    path: directory,
+  }))
+  directoryWorkspaces.sort((left, right) => left.title.localeCompare(right.title) || left.path.localeCompare(right.path))
+  return { ownerOf, directoryWorkspaces }
+}
+
 /**
  * Assemble the JSON payload for one dashboard query.
  *
@@ -543,7 +708,7 @@ export function buildDashboard({
       let project = projects.get(projectId)
       if (!project) {
         project = {
-          id: projectId ?? 'unassigned',
+          id: projectId ?? UNASSIGNED_WORKSPACE_ID,
           name: workspaceId ? (workspaceNames.get(workspaceId) ?? '未归属工作区') : (workspaceNames.get(projectId) ?? '未归属工作区'),
           tokens: 0,
           turns: 0,
@@ -588,7 +753,7 @@ export function buildDashboard({
     from: range.from,
     to: now,
     workspaceId: workspaceId || null,
-    workspaces: workspaces.map((workspace) => ({ id: workspace.id, title: workspace.title })),
+    workspaces: workspaces.map((workspace) => ({ ...workspace })),
     coverage: {
       scannedSessions,
       scanErrors,

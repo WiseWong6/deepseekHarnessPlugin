@@ -13,7 +13,9 @@ import path from 'node:path'
 import {
   buildDashboard,
   createSessionFold,
+  DIRECTORY_WORKSPACE_PREFIX,
   deserializeHours,
+  resolveWorkspaceOwnership,
   serializeHours,
 } from './lib/aggregate.js'
 
@@ -35,39 +37,12 @@ function json(value, status = 200) {
   })
 }
 
-function workspaceIndex(workspaces, records) {
-  const direct = new Map()
-  const byPath = new Map()
-  for (const workspace of workspaces) {
-    byPath.set(workspace.path, workspace.id)
-    for (const sessionId of workspace.sessionIds ?? []) direct.set(sessionId, workspace.id)
-  }
-  const headerById = new Map(records.map((record) => [record.header.id, record.header]))
-  const resolved = new Map()
-  const resolve = (id) => {
-    if (resolved.has(id)) return resolved.get(id)
-    const seen = new Set()
-    let current = id
-    let owner = null
-    while (current !== undefined && !seen.has(current)) {
-      seen.add(current)
-      if (direct.has(current)) {
-        owner = direct.get(current)
-        break
-      }
-      const header = headerById.get(current)
-      if (!header) break
-      if (header.cwd !== undefined && byPath.has(header.cwd)) {
-        owner = byPath.get(header.cwd)
-        break
-      }
-      current = header.parentSession
-    }
-    resolved.set(id, owner)
-    return owner
-  }
-  for (const record of records) resolved.set(record.header.id, resolve(record.header.id))
-  return resolved
+/** Registry workspaces plus the read-only directory groups inferred for unowned Sessions. */
+function dashboardWorkspaces(workspaces, directoryWorkspaces) {
+  return [
+    ...workspaces.map((workspace) => ({ id: workspace.id, title: workspace.title, kind: 'workspace' })),
+    ...directoryWorkspaces,
+  ]
 }
 
 export function apply(ctx) {
@@ -168,7 +143,9 @@ export function apply(ctx) {
       revision: snapshot.revision,
       eventCount: snapshot.eventCount,
     }))
-    const ownerOf = workspaceIndex(workspaces, records)
+    const ownership = resolveWorkspaceOwnership(workspaces, records)
+    const ownerOf = ownership.ownerOf
+    const allWorkspaces = dashboardWorkspaces(workspaces, ownership.directoryWorkspaces)
     const activeIds = new Set(records.map((record) => record.header.id))
     let removed = 0
     for (const id of [...sessions.keys()]) {
@@ -257,7 +234,7 @@ export function apply(ctx) {
       at: Date.now(),
     }
     if (scanned > 0 || removed > 0 || hardReset) scheduleSave()
-    return { workspaces, records, entries, scanErrors, scanned, startedAt }
+    return { workspaces, allWorkspaces, records, entries, scanErrors, scanned, startedAt }
   }
 
   /** One scan at a time; a request arriving mid-scan waits for it instead of doubling the work. */
@@ -271,15 +248,17 @@ export function apply(ctx) {
   /** Assemble a payload from whatever is cached, without touching storage. */
   const payloadFromCache = (days, requested, workspaces, pending) => {
     const records = [...sessions.values()].map((entry) => ({ header: entry.header }))
-    const ownerOf = workspaceIndex(workspaces, records)
+    const ownership = resolveWorkspaceOwnership(workspaces, records)
+    const ownerOf = ownership.ownerOf
     for (const entry of sessions.values()) {
       entry.workspaceId = ownerOf.get(entry.header.id) ?? null
     }
+    const allWorkspaces = dashboardWorkspaces(workspaces, ownership.directoryWorkspaces)
     const data = buildDashboard({
       now: Date.now(),
       days,
       workspaceId: requested,
-      workspaces: workspaces.map((workspace) => ({ id: workspace.id, title: workspace.title })),
+      workspaces: allWorkspaces,
       sessionEntries: [...sessions.values()],
       scannedSessions: sessions.size,
       scanErrors: lastScan.errors.length,
@@ -304,7 +283,7 @@ export function apply(ctx) {
       const workspaces = await ctx.workspaceRegistry.list()
       const allowedWorkspaces = new Set(workspaces.map((workspace) => workspace.id))
       const requested = url.searchParams.get('workspaceId') || null
-      if (requested !== null && !allowedWorkspaces.has(requested)) {
+      if (requested !== null && !allowedWorkspaces.has(requested) && !requested.startsWith(DIRECTORY_WORKSPACE_PREFIX)) {
         return json({ error: 'unknown workspace' }, 404)
       }
 
@@ -316,10 +295,14 @@ export function apply(ctx) {
           lastKick = Date.now()
           collectQueued(undefined, false, workspaces).catch(() => {})
         }
-        return json(payloadFromCache(days, requested, workspaces, kick || pendingScans > 0))
+        const data = payloadFromCache(days, requested, workspaces, kick || pendingScans > 0)
+        if (requested !== null && !data.workspaces.some((workspace) => workspace.id === requested)) {
+          return json({ error: 'unknown workspace' }, 404)
+        }
+        return json(data)
       }
 
-      const { records, entries, scanErrors, scanned, startedAt } = await collectQueued(
+      const { allWorkspaces, records, entries, scanErrors, scanned, startedAt } = await collectQueued(
         request.signal,
         hardReset,
         workspaces,
@@ -328,7 +311,7 @@ export function apply(ctx) {
         now: Date.now(),
         days,
         workspaceId: requested,
-        workspaces: workspaces.map((workspace) => ({ id: workspace.id, title: workspace.title })),
+        workspaces: allWorkspaces,
         sessionEntries: entries,
         scannedSessions: records.length,
         scanErrors: scanErrors.length,
@@ -339,6 +322,9 @@ export function apply(ctx) {
         elapsedMs: Date.now() - startedAt,
         errors: scanErrors.slice(0, 3),
         pending: false,
+      }
+      if (requested !== null && !data.workspaces.some((workspace) => workspace.id === requested)) {
+        return json({ error: 'unknown workspace' }, 404)
       }
       return json(data)
     } catch (error) {
