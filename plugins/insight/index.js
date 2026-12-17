@@ -2,12 +2,13 @@
  * Host half of the Insight bundle.
  *
  * Reads the authoritative Session logs through sessionPersistence and keeps one
- * resumable fold per session plus a compact disk cache (~/.dsh/cache/dsh-insight-v4.json):
+ * resumable fold per session plus a compact disk cache (~/.dsh/cache/dsh-insight-v5.json):
  * cold starts and reloads answer immediately from disk cache, and subsequent opens
  * only scan sessions whose revision changed. Nothing here writes a Session or
  * mutates the profile.
  */
 import fs from 'node:fs/promises'
+import { readFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import {
@@ -18,14 +19,18 @@ import {
   resolveWorkspaceOwnership,
   serializeHours,
 } from './lib/aggregate.js'
+import { createPricing } from './lib/pricing.js'
 
 export const name = 'dsh-insight'
 export const inject = ['webServer', 'sessionPersistence', 'workspaceRegistry']
 
 export const ROUTE = '/api/dsh-insight/summary'
-const CACHE_VERSION = 4
+export const ROUTE_PRICING = '/api/dsh-insight/pricing'
+const CACHE_VERSION = 5
 const CACHE_FILE = path.join(os.homedir(), '.dsh', 'cache', `dsh-insight-v${CACHE_VERSION}.json`)
 const SCAN_CONCURRENCY = 4
+/** Model list prices live in an editable JSON file bundled with the plugin. */
+const priceBook = createPricing(JSON.parse(readFileSync(new URL('./pricing.json', import.meta.url), 'utf8')))
 
 function json(value, status = 200) {
   return new Response(JSON.stringify(value), {
@@ -262,9 +267,18 @@ export function apply(ctx) {
       sessionEntries: [...sessions.values()],
       scannedSessions: sessions.size,
       scanErrors: lastScan.errors.length,
+      pricing: priceBook,
     })
+    data.pricing = priceBook.public
     data.scan = { ...lastScan, pending }
     return data
+  }
+
+  const pricingResource = (request) => {
+    if (request.method !== 'GET' && request.method !== 'HEAD') {
+      return json({ error: 'method not allowed' }, 405)
+    }
+    return json(priceBook.public)
   }
 
   const summaryResource = async (request) => {
@@ -315,7 +329,9 @@ export function apply(ctx) {
         sessionEntries: entries,
         scannedSessions: records.length,
         scanErrors: scanErrors.length,
+        pricing: priceBook,
       })
+      data.pricing = priceBook.public
       data.scan = {
         scannedNow: scanned,
         cached: entries.length - scanned,
@@ -335,6 +351,7 @@ export function apply(ctx) {
   }
 
   const disposeRoute = ctx.webServer.register({ kind: 'exact', path: ROUTE, resource: summaryResource })
+  const disposePricingRoute = ctx.webServer.register({ kind: 'exact', path: ROUTE_PRICING, resource: pricingResource })
 
   // Warm / reconcile disk cache right after load so even the very first open is instant.
   const warmTimer = setTimeout(() => {
@@ -347,6 +364,7 @@ export function apply(ctx) {
       clearTimeout(warmTimer)
       if (saveTimer !== null) clearTimeout(saveTimer)
       disposeRoute()
+      disposePricingRoute()
     }
   })
 }

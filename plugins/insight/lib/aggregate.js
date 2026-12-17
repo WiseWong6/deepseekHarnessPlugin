@@ -109,6 +109,9 @@ function emptyModelStats() {
     llmMs: 0,
     cacheReadTokens: 0,
     cachePromptTokens: 0,
+    // Complete four-bucket usage for cost estimation; `outputTokens` above is
+    // intentionally only the timed subset used by the throughput metric.
+    costTokens: ZERO_BUCKETS(),
   }
 }
 
@@ -122,6 +125,7 @@ function mergeModels(target, source) {
     model.llmMs += stats.llmMs ?? 0
     model.cacheReadTokens += stats.cacheReadTokens ?? 0
     model.cachePromptTokens += stats.cachePromptTokens ?? 0
+    addTokens(model.costTokens, stats.costTokens ?? ZERO_BUCKETS())
   }
 }
 
@@ -212,6 +216,9 @@ export function deserializeHours(raw) {
         || typeof stats.llmMs !== 'number'
         || typeof stats.cacheReadTokens !== 'number'
         || typeof stats.cachePromptTokens !== 'number'
+        || !Array.isArray(stats.costTokens)
+        || stats.costTokens.length !== 4
+        || !stats.costTokens.every((value) => typeof value === 'number' && Number.isFinite(value))
       ) return null
     }
     map.set(hourTime, hour)
@@ -321,6 +328,7 @@ export function createSessionFold() {
                 model.cacheReadTokens += buckets[2]
                 model.cachePromptTokens += promptTokens
               }
+              addTokens(model.costTokens, buckets)
               if (buckets[1] > 0 && stepMs > 0) {
                 model.outputTokens += buckets[1]
                 model.llmMs += stepMs
@@ -638,6 +646,7 @@ export function buildDashboard({
   sessionEntries = [],
   scannedSessions = 0,
   scanErrors = 0,
+  pricing = null,
 }) {
   days = days === 1 || days === 7 || days === 30 ? days : 30
   const range = bucketIndexes(now, days)
@@ -691,6 +700,7 @@ export function buildDashboard({
         model.llmMs += stats.llmMs ?? 0
         model.cacheReadTokens += stats.cacheReadTokens ?? 0
         model.cachePromptTokens += stats.cachePromptTokens ?? 0
+        addTokens(model.costTokens, stats.costTokens ?? ZERO_BUCKETS())
       }
       if (header.agentPreset) presets.set(header.agentPreset, (presets.get(header.agentPreset) ?? 0) + hour.turns)
 
@@ -745,6 +755,47 @@ export function buildDashboard({
 
   const durationTotal = totals.durationMs
   const otherMs = Math.max(0, durationTotal - totals.llmMs - totals.toolMs)
+  const modelRows = [...models.values()].map((model) => ({
+    name: model.name,
+    tokens: model.tokens,
+    calls: model.calls,
+    outputTokens: model.outputTokens,
+    llmMs: model.llmMs,
+    outputTokensPerSec: model.llmMs > 0 ? model.outputTokens / (model.llmMs / 1000) : null,
+    cacheReadTokens: model.cacheReadTokens,
+    cachePromptTokens: model.cachePromptTokens,
+    cacheHitRate: model.cachePromptTokens > 0 ? Math.min(1, model.cacheReadTokens / model.cachePromptTokens) : null,
+    cost: pricing ? pricing.costOf(model.name, model.costTokens) : null,
+  })).sort((a, b) => b.tokens - a.tokens || b.calls - a.calls)
+
+  let estimatedCost = null
+  if (pricing) {
+    let amount = 0
+    let pricedModels = 0
+    let pricedTokens = 0
+    const unpricedModels = []
+    for (const model of modelRows) {
+      if (model.cost === null) {
+        unpricedModels.push(model.name)
+      } else {
+        amount += model.cost
+        pricedModels += 1
+        pricedTokens += model.tokens
+      }
+    }
+    // Coverage is against all usage tokens: besides unpriced models this also
+    // leaves out samples that could not be attributed to a model name.
+    const unpricedTokens = Math.max(0, tokenTotal - pricedTokens)
+    estimatedCost = {
+      amount,
+      currency: pricing.baseCurrency,
+      pricedModels,
+      totalModels: modelRows.length,
+      pricedTokens,
+      unpricedTokens,
+      unpricedModels,
+    }
+  }
 
   return {
     generatedAt: now,
@@ -781,6 +832,7 @@ export function buildDashboard({
         modelMs: totals.throughputLlmMs,
         measured: totals.throughputMeasuredTurns,
       },
+      estimatedCost,
     },
     buckets: buckets.map((bucket) => ({
       label: bucket.label,
@@ -799,19 +851,7 @@ export function buildDashboard({
     projects: [...projects.values()].sort((a, b) => b.tokens - a.tokens || b.turns - a.turns),
     tools: sorted(totals.tools),
     skills: sorted(totals.skills),
-    models: [...models.values()]
-      .map((model) => ({
-        name: model.name,
-        tokens: model.tokens,
-        calls: model.calls,
-        outputTokens: model.outputTokens,
-        llmMs: model.llmMs,
-        outputTokensPerSec: model.llmMs > 0 ? model.outputTokens / (model.llmMs / 1000) : null,
-        cacheReadTokens: model.cacheReadTokens,
-        cachePromptTokens: model.cachePromptTokens,
-        cacheHitRate: model.cachePromptTokens > 0 ? Math.min(1, model.cacheReadTokens / model.cachePromptTokens) : null,
-      }))
-      .sort((a, b) => b.tokens - a.tokens || b.calls - a.calls),
+    models: modelRows,
     presets: [...presets.entries()].map(([name, turns]) => ({ name, turns })).sort((a, b) => b.turns - a.turns),
   }
 }

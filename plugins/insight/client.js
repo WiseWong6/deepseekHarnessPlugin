@@ -15,6 +15,9 @@ window.__ModuleLoader__.load({
 
     // Module-level cache so navigating back to the dashboard renders instantaneously.
     const DASHBOARD_CACHE = new Map()
+    // Price book served by the host; shared by the dashboard and every trajectory view.
+    let PRICE_BOOK = null
+    let PRICE_BOOK_PROMISE = null
 
     const ZH = {
       'nav.title': '数据看板',
@@ -42,6 +45,10 @@ window.__ModuleLoader__.load({
       'kpi.turns': '对话轮次',
       'kpi.tokens': '总 Token',
       'kpi.tokensComposition': 'Token 构成',
+      'kpi.cost': '估算费用',
+      'kpi.costTip': '按原厂标准价估算（{date}，{currency}）：覆盖 {priced}/{total} 个模型、{coverage}% Token；未定价：{unpriced}。仅为估算，不等同实际账单。',
+      'kpi.costTipEmpty': '暂无已定价模型的用量',
+      'kpi.costSub': '按原厂价 · 覆盖 {coverage}% Token',
       'kpi.tools': '工具调用',
       'kpi.duration': '累计耗时',
       'kpi.cacheHitLabel': '缓存命中率',
@@ -89,6 +96,9 @@ window.__ModuleLoader__.load({
       'rank.models': '模型用量',
       'models.speed': '速率',
       'models.cache': '缓存',
+      'models.cost': '费用',
+      'models.unpriced': '未定价',
+      'pricing.estimate': '估算',
       'rank.skills': '技能加载',
       'rank.tools': '工具调用',
       'rank.turnSuffix': '轮',
@@ -99,6 +109,9 @@ window.__ModuleLoader__.load({
       'traj.tools': '工具调用',
       'traj.cache': '缓存命中率',
       'traj.speed': '输出速率',
+      'traj.cost': '估算费用',
+      'traj.metricCost': '费用',
+      'traj.costTip': '按原厂标准价估算（{currency}）；未定价模型不显示费用。仅为估算，不等同实际账单。',
       'traj.metricCache': '缓存',
       'traj.metricSpeed': '速率',
       'traj.overview': '分轮图表',
@@ -134,6 +147,7 @@ window.__ModuleLoader__.load({
       'traj.field.usage': '用量',
       'traj.field.cache': '缓存命中',
       'traj.field.speed': '输出速率',
+      'traj.field.cost': '估算费用',
       'traj.field.compacted': '被压缩项',
       'traj.field.tokensSaved': '压缩前 Token',
       'traj.input': '输入',
@@ -169,6 +183,10 @@ window.__ModuleLoader__.load({
       'kpi.turns': 'Turns',
       'kpi.tokens': 'Total tokens',
       'kpi.tokensComposition': 'Token composition',
+      'kpi.cost': 'Est. cost',
+      'kpi.costTip': 'Estimated at vendor list prices ({date}, {currency}): covers {priced}/{total} models and {coverage}% of tokens. Unpriced: {unpriced}. Estimate only, not an actual bill.',
+      'kpi.costTipEmpty': 'No usage for priced models yet',
+      'kpi.costSub': 'List prices · {coverage}% of tokens',
       'kpi.tools': 'Tool calls',
       'kpi.duration': 'Total time',
       'kpi.cacheHitLabel': 'Cache hit',
@@ -216,6 +234,9 @@ window.__ModuleLoader__.load({
       'rank.models': 'Model usage',
       'models.speed': 'Rate',
       'models.cache': 'Cache',
+      'models.cost': 'Cost',
+      'models.unpriced': 'unpriced',
+      'pricing.estimate': 'estimate',
       'rank.skills': 'Skills loaded',
       'rank.tools': 'Tool calls',
       'rank.turnSuffix': 'turns',
@@ -226,6 +247,9 @@ window.__ModuleLoader__.load({
       'traj.tools': 'Tool calls',
       'traj.cache': 'Cache hit',
       'traj.speed': 'Output rate',
+      'traj.cost': 'Est. cost',
+      'traj.metricCost': 'Cost',
+      'traj.costTip': 'Estimated at vendor list prices ({currency}); unpriced models show no cost. Estimate only, not an actual bill.',
       'traj.metricCache': 'Cache',
       'traj.metricSpeed': 'Rate',
       'traj.overview': 'Per-turn chart',
@@ -261,6 +285,7 @@ window.__ModuleLoader__.load({
       'traj.field.usage': 'Usage',
       'traj.field.cache': 'Cache hit',
       'traj.field.speed': 'Output rate',
+      'traj.field.cost': 'Est. cost',
       'traj.field.compacted': 'Shadowed items',
       'traj.field.tokensSaved': 'Shadowed tokens',
       'traj.input': 'Input',
@@ -336,6 +361,68 @@ window.__ModuleLoader__.load({
       const u = n(usage.inputTokens), o = n(usage.outputTokens), r = n(usage.cacheReadTokens), w = n(usage.cacheWriteTokens)
       if (u + o + r + w === 0) return null
       return { input: u, output: o, cacheRead: r, cacheWrite: w, total: u + o + r + w }
+    }
+
+    const CURRENCY_SYMBOLS = { USD: '$', CNY: '¥', EUR: '€', GBP: '£', JPY: '¥', HKD: 'HK$' }
+    function formatCost(value, currency = 'USD') {
+      if (value === null || value === undefined || !Number.isFinite(value)) return '—'
+      const code = String(currency || 'USD').toUpperCase()
+      const symbol = CURRENCY_SYMBOLS[code] || (code + ' ')
+      const abs = Math.abs(value)
+      if (abs > 0 && abs < 0.0001) return symbol + '<0.0001'
+      const digits = abs < 0.01 ? 4 : abs < 1 ? 3 : 2
+      const text = abs.toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits })
+      return (value < 0 ? '-' : '') + symbol + text
+    }
+    function loadPriceBook() {
+      if (PRICE_BOOK) return Promise.resolve(PRICE_BOOK)
+      if (!PRICE_BOOK_PROMISE) {
+        PRICE_BOOK_PROMISE = fetch('/api/dsh-insight/pricing', {
+          method: 'GET',
+          headers: { accept: 'application/json' },
+          credentials: 'same-origin',
+        })
+          .then((res) => (res.ok ? res.json() : null))
+          .then((body) => {
+            PRICE_BOOK = body && Array.isArray(body.entries) ? body : null
+            return PRICE_BOOK
+          })
+          .catch(() => null)
+          .finally(() => { PRICE_BOOK_PROMISE = null })
+      }
+      return PRICE_BOOK_PROMISE
+    }
+    /** Resolve a reported model id (with or without a provider/org prefix) to its public price entry. */
+    function buildPriceLookup(book) {
+      if (!book || !Array.isArray(book.entries)) return null
+      const byKey = new Map()
+      for (const entry of book.entries) {
+        if (!entry || !entry.base) continue
+        for (const key of entry.aliases || [entry.model]) {
+          if (typeof key === 'string' && key.trim()) byKey.set(key.trim().toLowerCase(), entry)
+        }
+      }
+      if (byKey.size === 0) return null
+      return (model) => {
+        if (typeof model !== 'string') return null
+        const raw = model.trim().toLowerCase()
+        if (!raw) return null
+        const direct = byKey.get(raw)
+        if (direct) return direct
+        if (raw.includes('/')) return byKey.get(raw.slice(raw.lastIndexOf('/') + 1)) || null
+        return null
+      }
+    }
+    /** Same four-bucket formula as lib/pricing.js, using the pre-converted base rates in the public book. */
+    function costFromParts(parts, entry) {
+      if (!parts || !entry || !entry.base) return null
+      const r = entry.base
+      return (
+        parts.input * r.input
+        + parts.output * r.output
+        + parts.cacheRead * r.cacheRead
+        + parts.cacheWrite * r.cacheWrite
+      ) / 1_000_000
     }
 
     // ── icons ───────────────────────────────────────────────────────────────
@@ -768,6 +855,7 @@ window.__ModuleLoader__.load({
 
     function ModelSection({ tr, data }) {
       const [metric, setMetric] = useState('tokens')
+      const currency = data.pricing?.baseCurrency ?? data.totals?.estimatedCost?.currency ?? 'USD'
       const raw = data.models ?? []
       const items = raw
         .map((m) => ({
@@ -776,14 +864,24 @@ window.__ModuleLoader__.load({
             ? m.tokens
             : metric === 'speed'
               ? (m.outputTokensPerSec ?? null)
-              : (m.cacheHitRate ?? null),
+              : metric === 'cost'
+                ? (m.cost ?? null)
+                : (m.cacheHitRate ?? null),
         }))
         .sort((a, b) => (b.value ?? -1) - (a.value ?? -1) || b.tokens - a.tokens)
-      const formatValue = metric === 'tokens' ? count : metric === 'speed' ? formatSpeed : percent
+      const formatValue = metric === 'tokens'
+        ? count
+        : metric === 'speed'
+          ? formatSpeed
+          : metric === 'cost'
+            ? (value) => formatCost(value, currency)
+            : percent
       const tip = (m) => {
         const parts = [m.name, exact(m.tokens) + ' Token']
         if (m.outputTokensPerSec !== null && m.outputTokensPerSec !== undefined) parts.push(formatSpeed(m.outputTokensPerSec))
         if (m.cacheHitRate !== null && m.cacheHitRate !== undefined) parts.push(tr('models.cache') + ' ' + percent(m.cacheHitRate))
+        if (m.cost !== null && m.cost !== undefined) parts.push(tr('models.cost') + ' ' + formatCost(m.cost, currency) + ' (' + tr('pricing.estimate') + ')')
+        else if (metric === 'cost') parts.push(tr('models.unpriced'))
         return parts.join(' · ')
       }
       return e('div', { className: 'hi-ranking hi-ranking-wide' },
@@ -797,6 +895,7 @@ window.__ModuleLoader__.load({
               ['tokens', tr('trend.token')],
               ['speed', tr('models.speed')],
               ['cache', tr('models.cache')],
+              ['cost', tr('models.cost')],
             ],
           }),
         ),
@@ -870,6 +969,23 @@ window.__ModuleLoader__.load({
           model: elapsed(throughput.modelMs),
         })
         : tr('kpi.throughputTipEmpty')
+      const estimatedCost = data.totals.estimatedCost ?? null
+      const hasCost = Boolean(estimatedCost && estimatedCost.pricedModels > 0)
+      const costCurrency = estimatedCost?.currency ?? data.pricing?.baseCurrency ?? 'USD'
+      const costTokenTotal = estimatedCost ? estimatedCost.pricedTokens + estimatedCost.unpricedTokens : 0
+      const costCoverage = costTokenTotal > 0 ? ((estimatedCost.pricedTokens / costTokenTotal) * 100).toFixed(1) : '0.0'
+      const costTip = hasCost
+        ? tr('kpi.costTip', {
+          date: data.pricing?.updatedAt || '—',
+          currency: costCurrency,
+          priced: estimatedCost.pricedModels,
+          total: estimatedCost.totalModels,
+          coverage: costCoverage,
+          unpriced: estimatedCost.unpricedModels && estimatedCost.unpricedModels.length
+            ? estimatedCost.unpricedModels.join(', ')
+            : '—',
+        })
+        : tr('kpi.costTipEmpty')
       const hasRecord = coverage.turns > 0 || (data.totals.toolCalls ?? 0) > 0
 
       return e('main', {
@@ -895,6 +1011,11 @@ window.__ModuleLoader__.load({
               tr('kpi.cacheHitLabel') + ' ',
               e('span', { className: 'hi-mono' }, percent(cache.hitRate)),
             ),
+          ),
+          e('div', { className: 'hi-kpi' },
+            e('div', { className: 'hi-kpi-label' }, tr('kpi.cost')),
+            e('div', { className: 'hi-kpi-value', title: costTip }, hasCost ? formatCost(estimatedCost.amount, costCurrency) : '—'),
+            hasCost && e('small', { className: 'hi-kpi-sub', title: costTip }, tr('kpi.costSub', { coverage: costCoverage })),
           ),
           e('div', { className: 'hi-kpi' },
             e('div', { className: 'hi-kpi-label' }, tr('kpi.tools')),
@@ -1144,7 +1265,7 @@ window.__ModuleLoader__.load({
           return { input: '', output: clip(jsonText(node.data ?? node.type ?? '')) }
       }
     }
-    function nodeFields(node, tr) {
+    function nodeFields(node, tr, priceLookup = null, currency = 'USD') {
       const fields = []
       const add = (label, value) => { if (value !== undefined && value !== null && value !== '') fields.push([label, String(value)]) }
       if (typeof node.turn === 'number') add(tr('traj.field.turn'), node.turn)
@@ -1153,6 +1274,7 @@ window.__ModuleLoader__.load({
         if (node.tokens !== null) add(tr('traj.field.usage'), `${count(node.tokens)} Token`)
         if (node.cacheHitRate !== null) add(tr('traj.field.cache'), percent(node.cacheHitRate, 1))
         if (node.outputTokensPerSec !== null) add(tr('traj.field.speed'), formatSpeed(node.outputTokensPerSec))
+        if (node.cost !== null && node.cost !== undefined) add(tr('traj.field.cost'), formatCost(node.cost, node.costCurrency || currency))
       }
       if (node.kind === 'tool-result') {
         add(tr('traj.field.tool'), node.name || node.call?.name)
@@ -1172,12 +1294,16 @@ window.__ModuleLoader__.load({
             count(parts.cacheRead) + ' cache read',
             count(parts.cacheWrite) + ' cache write',
           ].join(' · '))
+          if (priceLookup) {
+            const cost = costFromParts(parts, priceLookup(node.providerMetadata?.model))
+            add(tr('traj.field.cost'), cost === null ? tr('models.unpriced') : formatCost(cost, currency))
+          }
         }
       }
       return fields
     }
 
-    function buildTurnModel(snapshot, tr) {
+    function buildTurnModel(snapshot, tr, priceLookup = null, currency = 'USD') {
       const rounds = new Map()
       const ensure = (turn) => {
         let round = rounds.get(turn)
@@ -1186,7 +1312,7 @@ window.__ModuleLoader__.load({
             turn, nodes: [], requests: [], start: Infinity, end: -Infinity,
             durationMs: null, tokens: null, measured: false, toolCalls: 0,
             inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0,
-            llmMs: 0, cacheHitRate: null, outputTokensPerSec: null,
+            llmMs: 0, cacheHitRate: null, outputTokensPerSec: null, cost: null, costCurrency: currency,
             running: false, failed: false, aborted: false, reason: null,
             rootNode: null,
           }
@@ -1219,6 +1345,7 @@ window.__ModuleLoader__.load({
         round.nodes.sort((a, b) => a.seq - b.seq)
         let firstUserText = ''
         let lastAssistantText = ''
+        let costSum = 0, costUsageNodes = 0, costPricedNodes = 0, costIncomplete = false
         for (const node of round.nodes) {
           if (typeof node.time === 'number') {
             round.start = Math.min(round.start, node.time)
@@ -1239,6 +1366,10 @@ window.__ModuleLoader__.load({
               round.cacheReadTokens += parts.cacheRead
               round.cacheWriteTokens += parts.cacheWrite
               round.measured = true
+              costUsageNodes += 1
+              const nodeCost = costFromParts(parts, priceLookup ? priceLookup(node.providerMetadata?.model) : null)
+              if (nodeCost === null) costIncomplete = true
+              else { costSum += nodeCost; costPricedNodes += 1 }
             }
             for (const block of node.blocks ?? []) if (block && block.kind === 'tool-call') round.toolCalls += 1
           }
@@ -1275,6 +1406,7 @@ window.__ModuleLoader__.load({
           if (round.outputTokens > 0 && round.llmMs > 0) {
             round.outputTokensPerSec = round.outputTokens / (round.llmMs / 1000)
           }
+          if (costUsageNodes > 0 && !costIncomplete && costPricedNodes === costUsageNodes) round.cost = costSum
         }
         round.running = round.requests.some((request) => request.status === 'running')
           || Boolean(snapshot.partial && snapshot.partial.turn === round.turn)
@@ -1297,6 +1429,8 @@ window.__ModuleLoader__.load({
           tokens: round.tokens,
           cacheHitRate: round.cacheHitRate,
           outputTokensPerSec: round.outputTokensPerSec,
+          cost: round.cost,
+          costCurrency: currency,
           input: firstUserText,
           output: lastAssistantText,
           isError: round.failed,
@@ -1356,9 +1490,13 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function trajChartScale(metric, rounds) {
+    function trajChartScale(metric, rounds, currency = 'USD') {
       if (metric === 'cacheHitRate') {
         return { top: 1, label: (v) => percent(v, 0) }
+      }
+      if (metric === 'cost') {
+        const peak = rounds.reduce((m, r) => Math.max(m, r.cost ?? 0), 0)
+        return { top: peak > 0 ? peak : 0, label: (v) => formatCost(v, currency) }
       }
       const peak = rounds.reduce((m, r) => Math.max(m, r[metric] ?? 0), 0)
       if (metric === 'outputTokensPerSec') {
@@ -1377,8 +1515,8 @@ window.__ModuleLoader__.load({
       return { top, label: count }
     }
 
-    function TrajectoryBars({ tr, rounds, metric, selectedTurn, onHover, onSelect }) {
-      const scale = useMemo(() => trajChartScale(metric, rounds), [metric, rounds])
+    function TrajectoryBars({ tr, rounds, metric, selectedTurn, onHover, onSelect, currency = 'USD' }) {
+      const scale = useMemo(() => trajChartScale(metric, rounds, currency), [metric, rounds, currency])
       return e('div', { className: 'hi-tchart', role: 'group', 'aria-label': tr('traj.overview') },
         e('div', { className: 'hi-tchart-axis', 'aria-hidden': true },
           scale.top > 0 && e(React.Fragment, null,
@@ -1423,10 +1561,10 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function TrajectoryDetail({ tr, node }) {
+    function TrajectoryDetail({ tr, node, priceLookup = null, currency = 'USD' }) {
       const [copied, setCopied] = useState(false)
       const io = useMemo(() => node ? nodeIO(node) : { input: '', output: '' }, [node])
-      const fields = useMemo(() => node ? nodeFields(node, tr) : [], [node, tr])
+      const fields = useMemo(() => node ? nodeFields(node, tr, priceLookup, currency) : [], [node, tr, priceLookup, currency])
       if (!node) return e('div', { className: 'hi-detail hi-detail-empty' }, tr('traj.noDetail'))
       const kindLabel = nodeKindLabel(node, tr)
       const duration = nodeDuration(node)
@@ -1476,7 +1614,17 @@ window.__ModuleLoader__.load({
 
     function TrajectoryInsightView({ tr, sessionId, useTrajectory }) {
       const snapshot = useTrajectory((value) => value) ?? EMPTY_TRAJECTORY
-      const rounds = useMemo(() => buildTurnModel(snapshot, tr), [snapshot, tr])
+      const [priceBook, setPriceBook] = useState(() => PRICE_BOOK)
+      useEffect(() => {
+        let cancelled = false
+        if (!PRICE_BOOK) {
+          loadPriceBook().then((book) => { if (!cancelled && book) setPriceBook(book) })
+        }
+        return () => { cancelled = true }
+      }, [])
+      const priceLookup = useMemo(() => buildPriceLookup(priceBook), [priceBook])
+      const currency = priceBook?.baseCurrency || 'USD'
+      const rounds = useMemo(() => buildTurnModel(snapshot, tr, priceLookup, currency), [snapshot, tr, priceLookup, currency])
       const [metric, setMetric] = useState('durationMs')
       const [hoveredTurn, setHoveredTurn] = useState(null)
       const [chartOpen, setChartOpen] = useState(true)
@@ -1549,11 +1697,12 @@ window.__ModuleLoader__.load({
         })
       }, [])
 
-      // Session-level totals for the 6 compact KPIs.
+      // Session-level totals for the compact KPIs.
       const summary = useMemo(() => {
         let durationMs = 0, timed = 0, tokens = 0, measured = 0, tools = 0
         let cacheRead = 0, cachePrompt = 0, cacheMeasured = 0
         let outTok = 0, llmMs = 0, speedMeasured = 0
+        let cost = 0, costMeasured = 0
         for (const r of rounds) {
           tools += r.toolCalls
           if (r.durationMs !== null) { durationMs += r.durationMs; timed += 1 }
@@ -1561,6 +1710,7 @@ window.__ModuleLoader__.load({
           const prompt = r.inputTokens + r.cacheReadTokens + r.cacheWriteTokens
           if (r.measured && prompt > 0) { cacheRead += r.cacheReadTokens; cachePrompt += prompt; cacheMeasured += 1 }
           if (r.measured && r.outputTokens > 0 && r.llmMs > 0) { outTok += r.outputTokens; llmMs += r.llmMs; speedMeasured += 1 }
+          if (r.cost !== null && r.cost !== undefined) { cost += r.cost; costMeasured += 1 }
         }
         return {
           turns: rounds.length,
@@ -1573,6 +1723,9 @@ window.__ModuleLoader__.load({
           cacheMeasured,
           outputTokensPerSec: llmMs > 0 ? outTok / (llmMs / 1000) : null,
           speedMeasured,
+          cost: costMeasured > 0 ? cost : null,
+          costMeasured,
+          currency,
         }
       }, [rounds])
 
@@ -1584,6 +1737,7 @@ window.__ModuleLoader__.load({
           readoutTurn.tokens !== null ? count(readoutTurn.tokens) + ' Token' : '',
           readoutTurn.cacheHitRate !== null ? tr('traj.metricCache') + ' ' + percent(readoutTurn.cacheHitRate, 0) : '',
           readoutTurn.outputTokensPerSec !== null ? formatSpeed(readoutTurn.outputTokensPerSec) : '',
+          readoutTurn.cost !== null && readoutTurn.cost !== undefined ? tr('traj.metricCost') + ' ' + formatCost(readoutTurn.cost, currency) : '',
         ].filter(Boolean).join(' · ')
         : tr('traj.overview')
 
@@ -1605,6 +1759,10 @@ window.__ModuleLoader__.load({
               e('div', null,
                 e('dt', null, tr('traj.tokens'), cov(summary.measured)),
                 e('dd', null, count(summary.tokens)),
+              ),
+              e('div', null,
+                e('dt', { title: tr('traj.costTip', { currency }) }, tr('traj.cost'), cov(summary.costMeasured)),
+                e('dd', { title: tr('traj.costTip', { currency }) }, formatCost(summary.cost, currency)),
               ),
               e('div', null,
                 e('dt', null, tr('traj.tools')),
@@ -1638,13 +1796,14 @@ window.__ModuleLoader__.load({
                 options: [
                   ['durationMs', tr('trend.duration')],
                   ['tokens', tr('trend.token')],
+                  ['cost', tr('traj.metricCost')],
                   ['cacheHitRate', tr('traj.metricCache')],
                   ['outputTokensPerSec', tr('traj.metricSpeed')],
                 ],
               }),
             ),
             rounds.length > 0 && chartOpen && e(TrajectoryBars, {
-              tr, rounds, metric, selectedTurn, onHover: setHoveredTurn, onSelect: selectRound,
+              tr, rounds, metric, selectedTurn, currency, onHover: setHoveredTurn, onSelect: selectRound,
             }),
           ),
           rounds.length === 0
@@ -1698,7 +1857,7 @@ window.__ModuleLoader__.load({
                   )
                 }),
               ),
-              e('div', { className: 'hi-detail-pane', ref: detailRef }, e(TrajectoryDetail, { tr, node: selected })),
+              e('div', { className: 'hi-detail-pane', ref: detailRef }, e(TrajectoryDetail, { tr, node: selected, priceLookup, currency })),
             ),
         ),
       )
@@ -1803,7 +1962,7 @@ window.__ModuleLoader__.load({
 
 /* KPIs */
 .hi-body { padding-bottom: 16px; }
-.hi-kpis { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 18px 24px; padding: 18px 0 16px; }
+.hi-kpis { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 18px 24px; padding: 18px 0 16px; }
 .hi-kpi { min-width: 0; }
 .hi-kpi-label { color: var(--hi-muted); font-size: 12px; line-height: 17px; white-space: nowrap; }
 .hi-kpi-cov { font-family: var(--hi-mono); color: var(--hi-muted); opacity: .75; font-size: 11px; }
@@ -1950,7 +2109,7 @@ window.__ModuleLoader__.load({
 }
 .hi-traj-kpis {
   width: 100%; min-width: 0; margin: 0;
-  display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px 16px;
+  display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 10px 16px;
 }
 .hi-traj-kpis > div { min-width: 0; }
 .hi-traj-kpis dt { color: var(--hi-muted); font-size: 11.5px; line-height: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

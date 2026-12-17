@@ -1,6 +1,6 @@
 {
   "name": "dsh-plugin-insight",
-  "version": "0.2.3",
+  "version": "0.3.0",
   "description": "DeepSeek Harness 全局数据看板与轨迹可视化插件",
   "license": "MIT",
   "type": "module",
@@ -26,13 +26,14 @@
     "index.js",
     "client.js",
     "lib",
+    "pricing.json",
     "cordis.patch.yml",
     "locale/*.json",
     "icon.svg",
     "README.md"
   ],
   "scripts": {
-    "check": "node --check index.js && node --check client.js && node --check lib/aggregate.js && node --test test/*.test.mjs",
+    "check": "node --check index.js && node --check client.js && node --check lib/aggregate.js && node --check lib/pricing.js && node --test test/*.test.mjs",
     "test": "node --test test/*.test.mjs"
   },
   "dsh": {

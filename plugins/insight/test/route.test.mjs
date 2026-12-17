@@ -8,7 +8,7 @@ import path from 'node:path'
 const home = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-insight-route-'))
 const previousHome = process.env.HOME
 process.env.HOME = home
-const { apply, ROUTE } = await import('../index.js')
+const { apply, ROUTE, ROUTE_PRICING } = await import('../index.js')
 process.env.HOME = previousHome
 
 after(() => fs.rm(home, { recursive: true, force: true }))
@@ -80,16 +80,26 @@ test('summary route exposes and filters inferred directory workspaces', async ()
 
   apply(ctx)
   const handler = routes.get(ROUTE)
+  assert.equal(typeof routes.get(ROUTE_PRICING), 'function')
   const get = async (query) => {
     const response = await handler(new Request('http://local' + ROUTE + '?' + query))
     return { status: response.status, body: await response.json() }
   }
 
   try {
+    const pricingResponse = await routes.get(ROUTE_PRICING)(new Request('http://local' + ROUTE_PRICING))
+    assert.equal(pricingResponse.status, 200)
+    const priceBook = await pricingResponse.json()
+    assert.equal(priceBook.baseCurrency, 'USD')
+    assert.ok(priceBook.entries.some((entry) => entry.model === 'gpt-6-astra'))
+    assert.equal((await routes.get(ROUTE_PRICING)(new Request('http://local' + ROUTE_PRICING, { method: 'POST' }))).status, 405)
+
     await new Promise((resolve) => setTimeout(resolve, 450)) // let the warm scan finish
 
     const all = await get('days=30')
     assert.equal(all.status, 200)
+    assert.equal(all.body.pricing.updatedAt, '2026-12-17')
+    assert.equal(all.body.totals.estimatedCost.currency, 'USD')
     assert.deepEqual(all.body.workspaces.map((workspace) => [workspace.id, workspace.title, workspace.kind]), [
       ['w1', 'Registered', 'workspace'],
       ['dir:/tmp/cli', 'cli', 'directory'],

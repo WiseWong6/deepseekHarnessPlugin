@@ -10,6 +10,7 @@ import {
   serializeHours,
   usageBuckets,
 } from '../lib/aggregate.js'
+import { createPricing } from '../lib/pricing.js'
 
 const T0 = new Date(2026, 11, 16, 9, 15, 0, 0).getTime()
 
@@ -133,6 +134,9 @@ test('buildDashboard filters by local range and workspace, never uses null for m
   assert.equal(result.models[0].cacheReadTokens, 30)
   assert.equal(result.models[0].cachePromptTokens, 140)
   assert.ok(Math.abs(result.models[0].cacheHitRate - 30 / 140) < 1e-6)
+  assert.deepEqual([...hours.values()][0].models['p / m'].costTokens, [110, 7, 30, 0])
+  assert.equal(result.totals.estimatedCost, null)
+  assert.equal(result.models[0].cost, null)
   assert.equal(result.presets[0].name, 'standard')
   assert.deepEqual(result.skills, [{ name: 'demo', value: 1 }])
 
@@ -145,6 +149,46 @@ test('buildDashboard filters by local range and workspace, never uses null for m
   assert.equal(selected.totals.sessions, 0)
   assert.equal(selected.totals.tokens, null)
   assert.equal(selected.totals.durationMs, null)
+})
+
+test('dashboard cost uses list prices for all four buckets and reports unpriced coverage', () => {
+  const hours = scanSession(sample())
+  const header = { id: 's1', createdAt: T0, agentPreset: 'standard', origin: 'main' }
+  const pricing = createPricing({
+    version: 1, updatedAt: '2026-12-17', baseCurrency: 'USD', fx: { USD: 1 },
+    models: [{ vendor: 'p', model: 'm', currency: 'USD', input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 }],
+  })
+  const result = buildDashboard({
+    now: new Date(2026, 11, 16, 20).getTime(), days: 1,
+    sessionEntries: [{ header, hours, workspaceId: 'w1' }],
+    pricing,
+  })
+  // (110 × $2 + 7 × $10 + 30 × $0.10) / 1M
+  const expectedModelCost = (110 * 2 + 7 * 10 + 30 * 0.1) / 1e6
+  assert.ok(Math.abs(result.models[0].cost - expectedModelCost) < 1e-15)
+  assert.equal(result.totals.estimatedCost.currency, 'USD')
+  assert.ok(Math.abs(result.totals.estimatedCost.amount - expectedModelCost) < 1e-15)
+  assert.equal(result.totals.estimatedCost.pricedModels, 1)
+  assert.equal(result.totals.estimatedCost.totalModels, 1)
+  assert.equal(result.totals.estimatedCost.pricedTokens, 147)
+  assert.equal(result.totals.estimatedCost.unpricedTokens, 0)
+  assert.deepEqual(result.totals.estimatedCost.unpricedModels, [])
+
+  // A model missing from the price table gets no fabricated cost and stays visible in coverage.
+  const otherPricing = createPricing({
+    version: 1, updatedAt: '2026-12-17', baseCurrency: 'USD', fx: { USD: 1 },
+    models: [{ vendor: 'other', model: 'other-model', currency: 'USD', input: 1, output: 1, cacheRead: 1, cacheWrite: 1 }],
+  })
+  const unpriced = buildDashboard({
+    now: new Date(2026, 11, 16, 20).getTime(), days: 1,
+    sessionEntries: [{ header, hours, workspaceId: 'w1' }],
+    pricing: otherPricing,
+  })
+  assert.equal(unpriced.models[0].cost, null)
+  assert.equal(unpriced.totals.estimatedCost.amount, 0)
+  assert.equal(unpriced.totals.estimatedCost.pricedModels, 0)
+  assert.equal(unpriced.totals.estimatedCost.unpricedTokens, 147)
+  assert.deepEqual(unpriced.totals.estimatedCost.unpricedModels, ['p / m'])
 })
 
 test('cache hit rate counts cache writes in the prompt denominator', () => {
@@ -209,4 +253,8 @@ test('serializeHours / deserializeHours round-trip and reject outdated schema', 
     cachePromptTokens: 4,
     models: { 'p / m': { tokens: 10, calls: 1 } },
   }]]), null)
+  // A v4 cache without per-model cost buckets must be rebuilt rather than priced from incomplete data.
+  const withoutCostTokens = JSON.parse(JSON.stringify(serializeHours(hours)))
+  delete withoutCostTokens[0][1].models['p / m'].costTokens
+  assert.equal(deserializeHours(withoutCostTokens), null)
 })
