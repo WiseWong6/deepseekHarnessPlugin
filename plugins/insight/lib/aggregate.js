@@ -101,12 +101,27 @@ function mergeMap(target, source, add = true) {
   }
 }
 
+function emptyModelStats() {
+  return {
+    tokens: 0,
+    calls: 0,
+    outputTokens: 0,
+    llmMs: 0,
+    cacheReadTokens: 0,
+    cachePromptTokens: 0,
+  }
+}
+
 function mergeModels(target, source) {
   for (const [name, stats] of Object.entries(source)) {
     let model = target[name]
-    if (!model) model = target[name] = { tokens: 0, calls: 0 }
+    if (!model) model = target[name] = emptyModelStats()
     model.tokens += stats.tokens
     model.calls += stats.calls
+    model.outputTokens += stats.outputTokens ?? 0
+    model.llmMs += stats.llmMs ?? 0
+    model.cacheReadTokens += stats.cacheReadTokens ?? 0
+    model.cachePromptTokens += stats.cachePromptTokens ?? 0
   }
 }
 
@@ -188,6 +203,16 @@ export function deserializeHours(raw) {
     const [hourTime, hour] = pair
     if (typeof hourTime !== 'number' || !hour || typeof hour !== 'object') return null
     if (typeof hour.throughputLlmMs !== 'number' || typeof hour.cachePromptTokens !== 'number') return null
+    if (!hour.models || typeof hour.models !== 'object') return null
+    for (const stats of Object.values(hour.models)) {
+      if (
+        !stats || typeof stats !== 'object'
+        || typeof stats.outputTokens !== 'number'
+        || typeof stats.llmMs !== 'number'
+        || typeof stats.cacheReadTokens !== 'number'
+        || typeof stats.cachePromptTokens !== 'number'
+      ) return null
+    }
     map.set(hourTime, hour)
   }
   return map
@@ -272,8 +297,10 @@ export function createSessionFold() {
         }
         case 'assistant/message': {
           const turn = ensureTurn(data.turn, event.time)
+          let stepMs = 0
           if (turn && openStep !== null && openStep.turn === data.turn && openStep.step === data.step) {
-            turn.llmMs += Math.max(0, event.time - openStep.start)
+            stepMs = Math.max(0, event.time - openStep.start)
+            turn.llmMs += stepMs
             openStep = null
           }
           const sample = usageSampleOf(event)
@@ -282,10 +309,20 @@ export function createSessionFold() {
             const source = data.message && data.message.source
             const name = source && source.provider && source.model ? `${source.provider} / ${source.model}` : null
             if (name) {
+              const buckets = usageBuckets(sample) ?? ZERO_BUCKETS()
               let model = turn.models[name]
-              if (!model) model = turn.models[name] = { tokens: 0, calls: 0 }
-              model.tokens += bucketTotal(usageBuckets(sample) ?? ZERO_BUCKETS())
+              if (!model) model = turn.models[name] = emptyModelStats()
+              model.tokens += bucketTotal(buckets)
               model.calls += 1
+              const promptTokens = buckets[0] + buckets[2]
+              if (promptTokens > 0) {
+                model.cacheReadTokens += buckets[2]
+                model.cachePromptTokens += promptTokens
+              }
+              if (buckets[1] > 0 && stepMs > 0) {
+                model.outputTokens += buckets[1]
+                model.llmMs += stepMs
+              }
             }
           }
           break
@@ -480,9 +517,13 @@ export function buildDashboard({
       }
       for (const [name, stats] of Object.entries(hour.models)) {
         let model = models.get(name)
-        if (!model) model = models.set(name, { name, tokens: 0, calls: 0 }).get(name)
+        if (!model) model = models.set(name, { name, ...emptyModelStats() }).get(name)
         model.tokens += stats.tokens
         model.calls += stats.calls
+        model.outputTokens += stats.outputTokens ?? 0
+        model.llmMs += stats.llmMs ?? 0
+        model.cacheReadTokens += stats.cacheReadTokens ?? 0
+        model.cachePromptTokens += stats.cachePromptTokens ?? 0
       }
       if (header.agentPreset) presets.set(header.agentPreset, (presets.get(header.agentPreset) ?? 0) + hour.turns)
 
@@ -591,7 +632,19 @@ export function buildDashboard({
     projects: [...projects.values()].sort((a, b) => b.tokens - a.tokens || b.turns - a.turns),
     tools: sorted(totals.tools),
     skills: sorted(totals.skills),
-    models: [...models.values()].sort((a, b) => b.tokens - a.tokens || b.calls - a.calls),
+    models: [...models.values()]
+      .map((model) => ({
+        name: model.name,
+        tokens: model.tokens,
+        calls: model.calls,
+        outputTokens: model.outputTokens,
+        llmMs: model.llmMs,
+        outputTokensPerSec: model.llmMs > 0 ? model.outputTokens / (model.llmMs / 1000) : null,
+        cacheReadTokens: model.cacheReadTokens,
+        cachePromptTokens: model.cachePromptTokens,
+        cacheHitRate: model.cachePromptTokens > 0 ? Math.min(1, model.cacheReadTokens / model.cachePromptTokens) : null,
+      }))
+      .sort((a, b) => b.tokens - a.tokens || b.calls - a.calls),
     presets: [...presets.entries()].map(([name, turns]) => ({ name, turns })).sort((a, b) => b.turns - a.turns),
   }
 }

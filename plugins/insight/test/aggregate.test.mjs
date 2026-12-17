@@ -123,6 +123,16 @@ test('buildDashboard filters by local range and workspace, never uses null for m
   assert.equal(result.totals.cache.measured, 2)
   assert.equal(result.heatTokens[heatSlot(T0)], 147)
   assert.deepEqual(result.projects[0], { id: 'w1', name: 'Workspace', tokens: 147, turns: 2 })
+  assert.equal(result.models.length, 1)
+  assert.equal(result.models[0].name, 'p / m')
+  assert.equal(result.models[0].tokens, 147)
+  assert.equal(result.models[0].calls, 2)
+  assert.equal(result.models[0].outputTokens, 7)
+  assert.equal(result.models[0].llmMs, 800)
+  assert.ok(Math.abs(result.models[0].outputTokensPerSec - 8.75) < 1e-6)
+  assert.equal(result.models[0].cacheReadTokens, 30)
+  assert.equal(result.models[0].cachePromptTokens, 140)
+  assert.ok(Math.abs(result.models[0].cacheHitRate - 30 / 140) < 1e-6)
   assert.equal(result.presets[0].name, 'standard')
   assert.deepEqual(result.skills, [{ name: 'demo', value: 1 }])
 
@@ -158,6 +168,13 @@ test('serializeHours / deserializeHours round-trip and reject outdated schema', 
   const restored = deserializeHours(raw)
   assert.ok(restored instanceof Map)
   assert.deepEqual([...restored.entries()], [...hours.entries()])
-  // Outdated entry missing throughputLlmMs / cachePromptTokens triggers rebuild.
+  // Outdated entry missing throughputLlmMs / cachePromptTokens or per-model metrics triggers rebuild.
   assert.equal(deserializeHours([[T0, { turns: 1, tokens: [1, 2, 3, 4] }]]), null)
+  assert.equal(deserializeHours([[T0, {
+    turns: 1,
+    tokens: [1, 2, 3, 4],
+    throughputLlmMs: 100,
+    cachePromptTokens: 4,
+    models: { 'p / m': { tokens: 10, calls: 1 } },
+  }]]), null)
 })

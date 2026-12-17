@@ -2,7 +2,7 @@
  * Host half of the Insight bundle.
  *
  * Reads the authoritative Session logs through sessionPersistence and keeps one
- * resumable fold per session plus a compact disk cache (~/.dsh/cache/dsh-insight-v2.json):
+ * resumable fold per session plus a compact disk cache (~/.dsh/cache/dsh-insight-v3.json):
  * cold starts and reloads answer immediately from disk cache, and subsequent opens
  * only scan sessions whose revision changed. Nothing here writes a Session or
  * mutates the profile.
@@ -21,8 +21,8 @@ export const name = 'dsh-insight'
 export const inject = ['webServer', 'sessionPersistence', 'workspaceRegistry']
 
 export const ROUTE = '/api/dsh-insight/summary'
-const CACHE_VERSION = 2
-const CACHE_FILE = path.join(os.homedir(), '.dsh', 'cache', 'dsh-insight-v2.json')
+const CACHE_VERSION = 3
+const CACHE_FILE = path.join(os.homedir(), '.dsh', 'cache', 'dsh-insight-v3.json')
 const SCAN_CONCURRENCY = 4
 
 function json(value, status = 200) {

@@ -87,7 +87,8 @@ window.__ModuleLoader__.load({
       'projects.turns': '轮次',
       'projects.unassigned': '未归属工作区',
       'rank.models': '模型用量',
-      'rank.presets': '模式分布',
+      'models.speed': '速率',
+      'models.cache': '缓存',
       'rank.skills': '技能加载',
       'rank.tools': '工具调用',
       'rank.turnSuffix': '轮',
@@ -213,7 +214,8 @@ window.__ModuleLoader__.load({
       'projects.turns': 'Turns',
       'projects.unassigned': 'Unassigned workspace',
       'rank.models': 'Model usage',
-      'rank.presets': 'Mode distribution',
+      'models.speed': 'Rate',
+      'models.cache': 'Cache',
       'rank.skills': 'Skills loaded',
       'rank.tools': 'Tool calls',
       'rank.turnSuffix': 'turns',
@@ -748,16 +750,61 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function RankList({ items, formatValue, maxItems = 12, sub = null }) {
+    function RankList({ items, formatValue, maxItems = 12, sub = null, maxScale = null }) {
       const shown = items.slice(0, maxItems)
       if (!shown.length) return e('div', { className: 'hi-letter-empty' }, '—')
-      const peak = Math.max(...shown.map((item) => item.value ?? 0), 0)
+      const scale = maxScale ?? Math.max(...shown.map((item) => item.value ?? 0), 0)
       return e('div', { className: 'hi-ranks' },
         shown.map((item, index) => e('div', { key: index + ':' + item.name, className: 'hi-rank-row', title: sub ? sub(item) : item.name },
           e('span', { className: 'hi-rank-name' }, item.name),
-          e('i', { className: 'hi-rank-track', 'aria-hidden': true }, e('i', { style: { width: (peak > 0 && item.value > 0 ? item.value / peak * 100 : 0) + '%' } })),
+          e('i', { className: 'hi-rank-track', 'aria-hidden': true }, e('i', { style: { width: (scale > 0 && item.value !== null && item.value > 0 ? Math.min(100, item.value / scale * 100) : 0) + '%' } })),
           e('span', { className: 'hi-rank-value hi-mono' }, formatValue(item.value)),
         )),
+      )
+    }
+
+    function ModelSection({ tr, data }) {
+      const [metric, setMetric] = useState('tokens')
+      const raw = data.models ?? []
+      const items = raw
+        .map((m) => ({
+          ...m,
+          value: metric === 'tokens'
+            ? m.tokens
+            : metric === 'speed'
+              ? (m.outputTokensPerSec ?? null)
+              : (m.cacheHitRate ?? null),
+        }))
+        .sort((a, b) => (b.value ?? -1) - (a.value ?? -1) || b.tokens - a.tokens)
+      const formatValue = metric === 'tokens' ? count : metric === 'speed' ? formatSpeed : percent
+      const tip = (m) => {
+        const parts = [m.name, exact(m.tokens) + ' Token']
+        if (m.outputTokensPerSec !== null && m.outputTokensPerSec !== undefined) parts.push(formatSpeed(m.outputTokensPerSec))
+        if (m.cacheHitRate !== null && m.cacheHitRate !== undefined) parts.push(tr('models.cache') + ' ' + percent(m.cacheHitRate))
+        return parts.join(' · ')
+      }
+      return e('div', { className: 'hi-ranking hi-ranking-wide' },
+        e('div', { className: 'hi-heading' },
+          e('h2', null, tr('rank.models')),
+          e(MetricSwitch, {
+            label: tr('rank.models'),
+            value: metric,
+            onChange: setMetric,
+            options: [
+              ['tokens', tr('trend.token')],
+              ['speed', tr('models.speed')],
+              ['cache', tr('models.cache')],
+            ],
+          }),
+        ),
+        items.length === 0
+          ? e('div', { className: 'hi-empty-box hi-empty-box-small' }, tr('rank.empty'))
+          : e(RankList, {
+            items,
+            formatValue,
+            maxScale: metric === 'cache' ? 1 : null,
+            sub: tip,
+          }),
       )
     }
 
@@ -785,8 +832,8 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function Ranking({ tr, title, items, formatValue, maxItems, sub }) {
-      return e('div', { className: 'hi-ranking' },
+    function Ranking({ tr, title, items, formatValue, maxItems, sub, className = '' }) {
+      return e('div', { className: 'hi-ranking' + (className ? ' ' + className : '') },
         e('div', { className: 'hi-heading' }, e('h2', null, title)),
         items.length === 0
           ? e('div', { className: 'hi-empty-box hi-empty-box-small' }, tr('rank.empty'))
@@ -872,8 +919,7 @@ window.__ModuleLoader__.load({
           e(ProjectSection, { tr, data }),
         ),
         e('section', { className: 'hi-rank-grid hi-section' },
-          e(Ranking, { tr, title: tr('rank.models'), items: (data.models ?? []).map((m) => ({ name: m.name, value: m.tokens })), formatValue: count, sub: (item) => item.name }),
-          e(Ranking, { tr, title: tr('rank.presets'), items: (data.presets ?? []).map((p) => ({ name: p.name, value: p.turns })), formatValue: exact }),
+          e(ModelSection, { tr, data }),
           e(Ranking, { tr, title: tr('rank.skills'), items: (data.skills ?? []).map((s) => ({ name: s.name, value: s.value })), formatValue: exact }),
           e(Ranking, { tr, title: tr('rank.tools'), items: (data.tools ?? []).map((s) => ({ name: s.name, value: s.value })), formatValue: exact }),
         ),
@@ -1784,6 +1830,8 @@ window.__ModuleLoader__.load({
 /* Sections & headings */
 .hi-grid-2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 28px 40px; padding: 20px 0; border-top: 1px solid var(--hi-line); }
 .hi-rank-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 24px 28px; }
+.hi-ranking { min-width: 0; }
+.hi-ranking-wide { grid-column: span 2; }
 .hi-heading { display: flex; align-items: center; gap: 10px; min-height: 22px; margin-bottom: 8px; white-space: nowrap; }
 .hi-heading h2 { margin: 0; font-size: 14px; line-height: 21px; font-weight: 600; letter-spacing: -.1px; }
 .hi-heading-sub { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--hi-muted); font-size: 11.5px; }
@@ -2060,6 +2108,7 @@ window.__ModuleLoader__.load({
   .hi-head { gap: 8px; padding-top: 12px; }
   .hi-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 16px; }
   .hi-rank-grid { grid-template-columns: 1fr; }
+  .hi-ranking-wide { grid-column: auto; }
   .hi-duration { gap: 16px; }
   .hi-ring { flex: 0 0 104px; width: 104px; height: 104px; }
   .hi-ring-svg { width: 104px; height: 104px; }
