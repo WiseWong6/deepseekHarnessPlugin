@@ -225,6 +225,69 @@ test('cache hit rate counts cache writes in the prompt denominator', () => {
   assert.ok(Math.abs(result.models[0].cacheHitRate - 0.9430054473101123) < 1e-12)
 })
 
+test('dashboard cost prices each local hour with its own time-of-day rates', () => {
+  const pricing = createPricing({
+    version: 2,
+    baseCurrency: 'CNY',
+    fx: { USD: 1, CNY: 7.2 },
+    models: [{
+      vendor: 'p',
+      model: 'm',
+      defaultRegion: 'CN',
+      prices: {
+        CN: {
+          currency: 'CNY',
+          input: 1,
+          output: 1,
+          cacheRead: 1,
+          cacheWrite: 1,
+          schedules: [{
+            name: 'peak',
+            timeZone: 'Asia/Shanghai',
+            weekdays: [1, 2, 3, 4, 5],
+            hours: [[9, 12]],
+            holidays: [],
+            input: 2,
+            output: 2,
+            cacheRead: 2,
+            cacheWrite: 2,
+          }],
+        },
+      },
+    }],
+  })
+  // 2026-12-17 is a Thursday. 01:30Z is 09:30 Beijing (peak), 04:30Z is 12:30 (off-peak).
+  // Both land in their own local hour whatever the machine's time zone is.
+  const peakTime = Date.parse('2026-12-17T01:30:00Z')
+  const offTime = Date.parse('2026-12-17T04:30:00Z')
+  const message = (seq, time, turn) => ev('assistant/message', seq, time, {
+    turn,
+    step: 1,
+    message: { source: { provider: 'p', model: 'm' } },
+    usage: { inputTokens: 1_000_000 },
+  })
+  const hours = scanSession([
+    ev('turn/start', 1, peakTime, { turn: 1 }),
+    message(2, peakTime + 100, 1),
+    ev('turn/end', 3, peakTime + 200, { turn: 1, reason: { kind: 'completed' } }),
+    ev('turn/start', 4, offTime, { turn: 2 }),
+    message(5, offTime + 100, 2),
+    ev('turn/end', 6, offTime + 200, { turn: 2, reason: { kind: 'completed' } }),
+  ])
+  assert.equal(hours.size, 2)
+  const result = buildDashboard({
+    now: offTime + 3_600_000,
+    days: 1,
+    sessionEntries: [{ header: { id: 's1' }, hours }],
+    pricing,
+  })
+  // 1M input at ¥2 (peak hour) + 1M input at ¥1 (off-peak hour).
+  assert.ok(Math.abs(result.models[0].cost - 3) < 1e-12)
+  assert.ok(Math.abs(result.totals.estimatedCost.amount - 3) < 1e-12)
+  assert.ok(Math.abs(result.projects[0].cost - 3) < 1e-12)
+  assert.equal(result.totals.estimatedCost.pricedModels, 1)
+})
+
 test('incremental fold across chunk boundaries equals a full scan', () => {
   const events = sample()
   const cut = 5 // tool/call c1 lands in the first chunk, its result in the second

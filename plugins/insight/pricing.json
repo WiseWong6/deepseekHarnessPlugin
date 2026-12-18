@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "updatedAt": "2026-12-17",
   "unit": "per 1M tokens",
   "baseCurrency": "CNY",
@@ -8,232 +8,401 @@
     "CNY": 7.2
   },
   "fxNote": "默认以人民币 CNY 汇总；美元报价按静态估算汇率 1 USD = 7.2 CNY 折算。fx 表是每 1 USD 对应的币种单位数，可按需要修改。",
-  "note": "官方公开的标准按量计费原价（List Price），单位为每百万 tokens，不含活动折扣、代金券、税费。表中的 cacheWrite 同时用于未单列写入价的模型按标准输入价兜底。仅作估算，不等同实际账单。",
+  "note": "价格按销售站点区分：CN = 国内站人民币挂牌价，overseas = 海外站美元挂牌价，同一模型两套价不同。均为官方公开的标准按量计费原价（List Price），单位为每百万 tokens，不含活动折扣、代金券、税费。官方未单列缓存写入价时，cacheWrite 按该站输入价兜底。仅作估算，不等同实际账单。",
+  "regionNote": "providerRegions 把 DSH 的 provider id 映射到价格区域；未列出的 provider 用模型条目的 defaultRegion（国内厂商默认 CN，国外厂商默认 overseas）。自建或聚合渠道没有公开结算价，按 defaultRegion 的原厂价兜底。",
+  "scheduleNote": "prices.<区域>.schedules 是时段费率覆盖：默认用该区域的基础价，落在时段内（按 timeZone 的星期与小时区间，holidays 中的日期除外）的用量按时段价。DeepSeek 的基础价是空闲时段价，schedules[0] 是高峰价；中国法定节假日全天空闲，holidays 需手工维护（当前为空，未扣除节假日）。",
+  "providerRegions": {
+    "minimax-cn": "CN",
+    "minimax": "overseas",
+    "zai-coding-cn": "CN",
+    "zai": "overseas",
+    "moonshotai-cn": "CN",
+    "moonshotai": "overseas",
+    "deepseek-official": "CN",
+    "deepseek-account": "CN",
+    "openai": "overseas",
+    "openai-codex": "overseas",
+    "openrouter": "overseas"
+  },
   "models": [
     {
       "vendor": "OpenAI",
       "model": "gpt-6.3-astra",
-      "currency": "USD",
-      "input": 8,
-      "output": 40,
-      "cacheRead": 0.4,
-      "cacheWrite": 10,
-      "note": "Standard / 标准短上下文 / 30 分钟缓存写入。长上下文、12 小时缓存写入、Batch/Flex、Fast 等另有档位。",
-      "source": "https://developers.openai.com/api/docs/pricing"
+      "defaultRegion": "overseas",
+      "prices": {
+        "overseas": {
+          "currency": "USD",
+          "input": 8,
+          "output": 40,
+          "cacheRead": 0.4,
+          "cacheWrite": 10,
+          "note": "Standard / 短上下文（单次输入 ≤272K，含缓存输入）/ 30 分钟缓存写入。长上下文 16/60/0.8/20，12 小时缓存写入 20，Fast 为 2 倍，Batch 为半价。",
+          "source": "https://developers.openai.com/api/docs/pricing"
+        }
+      }
     },
     {
       "vendor": "OpenAI",
       "model": "gpt-6.2-sol",
-      "currency": "USD",
-      "input": 2,
-      "output": 10,
-      "cacheRead": 0.1,
-      "cacheWrite": 2.5,
-      "note": "Standard / 标准短上下文 / 30 分钟缓存写入。",
-      "source": "https://developers.openai.com/api/docs/pricing"
+      "defaultRegion": "overseas",
+      "prices": {
+        "overseas": {
+          "currency": "USD",
+          "input": 2,
+          "output": 10,
+          "cacheRead": 0.1,
+          "cacheWrite": 2.5,
+          "note": "Standard / 短上下文 / 30 分钟缓存写入。长上下文 4/15/0.2/5，12 小时缓存写入 5。",
+          "source": "https://developers.openai.com/api/docs/pricing"
+        }
+      }
     },
     {
       "vendor": "OpenAI",
       "model": "gpt-6.1-terra",
-      "currency": "USD",
-      "input": 1,
-      "output": 5,
-      "cacheRead": 0.05,
-      "cacheWrite": 1.25,
-      "note": "Standard / 标准短上下文 / 30 分钟缓存写入。",
-      "source": "https://developers.openai.com/api/docs/pricing"
+      "defaultRegion": "overseas",
+      "prices": {
+        "overseas": {
+          "currency": "USD",
+          "input": 1,
+          "output": 5,
+          "cacheRead": 0.05,
+          "cacheWrite": 1.25,
+          "note": "Standard / 短上下文 / 30 分钟缓存写入。长上下文 2/7.5/0.1/2.5，12 小时缓存写入 2.5。",
+          "source": "https://developers.openai.com/api/docs/pricing"
+        }
+      }
     },
     {
       "vendor": "OpenAI",
       "model": "gpt-6-luna",
-      "currency": "USD",
-      "input": 0.1,
-      "output": 0.5,
-      "cacheRead": 0.01,
-      "cacheWrite": 0.125,
-      "note": "Standard / 标准短上下文 / 30 分钟缓存写入。",
-      "source": "https://developers.openai.com/api/docs/pricing"
+      "defaultRegion": "overseas",
+      "prices": {
+        "overseas": {
+          "currency": "USD",
+          "input": 0.1,
+          "output": 0.5,
+          "cacheRead": 0.01,
+          "cacheWrite": 0.125,
+          "note": "Standard / 短上下文 / 30 分钟缓存写入。长上下文 0.2/0.75/0.02/0.25，12 小时缓存写入 0.25。",
+          "source": "https://developers.openai.com/api/docs/pricing"
+        }
+      }
     },
     {
       "vendor": "OpenAI",
       "model": "gpt-6-astra",
-      "currency": "USD",
-      "input": 10,
-      "output": 50,
-      "cacheRead": 1,
-      "cacheWrite": 12.5,
-      "note": "Standard / 标准短上下文。缓存写按官方模型页 $12.50/M（1.25x）。",
-      "source": "https://developers.openai.com/api/docs/models/gpt-6-astra"
+      "defaultRegion": "overseas",
+      "prices": {
+        "overseas": {
+          "currency": "USD",
+          "input": 10,
+          "output": 50,
+          "cacheRead": 1,
+          "cacheWrite": 12.5,
+          "note": "Standard / 短上下文 / 30 分钟缓存写入。长上下文 20/75/2/25，12 小时缓存写入 25。",
+          "source": "https://developers.openai.com/api/docs/pricing"
+        }
+      }
     },
     {
       "vendor": "OpenAI",
       "model": "gpt-6.1-sol",
-      "currency": "USD",
-      "input": 2,
-      "output": 10,
-      "cacheRead": 0.1,
-      "cacheWrite": 2.5,
-      "note": "Standard / 标准短上下文。缓存写按官方模型页 $2.50/M（1.25x）。",
-      "source": "https://developers.openai.com/api/docs/models/gpt-6.1-sol"
+      "defaultRegion": "overseas",
+      "prices": {
+        "overseas": {
+          "currency": "USD",
+          "input": 2,
+          "output": 10,
+          "cacheRead": 0.1,
+          "cacheWrite": 2.5,
+          "note": "Standard / 短上下文 / 30 分钟缓存写入。长上下文 4/15/0.2/5，12 小时缓存写入 5。",
+          "source": "https://developers.openai.com/api/docs/pricing"
+        }
+      }
     },
     {
       "vendor": "Anthropic",
       "model": "claude-fable-5-2",
       "aliases": ["claude-fable-5.2"],
-      "currency": "USD",
-      "input": 8,
-      "output": 40,
-      "cacheRead": 0.2,
-      "cacheWrite": 10,
-      "note": "Standard / global routing / 5 分钟缓存写入；1 小时写入为 $16/M；Batch 五折。",
-      "source": "https://platform.claude.com/docs/en/about-claude/pricing"
+      "defaultRegion": "overseas",
+      "prices": {
+        "overseas": {
+          "currency": "USD",
+          "input": 8,
+          "output": 40,
+          "cacheRead": 0.2,
+          "cacheWrite": 10,
+          "note": "Standard / global routing；缓存写为 5 分钟价，1 小时为 $16/M；Batch 五折；inference_geo=us 为 1.1 倍。",
+          "source": "https://platform.claude.com/docs/en/about-claude/pricing"
+        }
+      }
     },
     {
       "vendor": "Anthropic",
       "model": "claude-opus-5-5",
       "aliases": ["claude-opus-5.5"],
-      "currency": "USD",
-      "input": 4,
-      "output": 20,
-      "cacheRead": 0.2,
-      "cacheWrite": 5,
-      "note": "Standard / global routing / 5 分钟缓存写入；1 小时写入为 $8/M；Batch 五折。",
-      "source": "https://platform.claude.com/docs/en/about-claude/pricing"
+      "defaultRegion": "overseas",
+      "prices": {
+        "overseas": {
+          "currency": "USD",
+          "input": 4,
+          "output": 20,
+          "cacheRead": 0.2,
+          "cacheWrite": 5,
+          "note": "Standard / global routing；缓存写为 5 分钟价，1 小时为 $8/M；Batch 五折；inference_geo=us 为 1.1 倍。",
+          "source": "https://platform.claude.com/docs/en/about-claude/pricing"
+        }
+      }
     },
     {
       "vendor": "Anthropic",
       "model": "claude-sonnet-5-5",
       "aliases": ["claude-sonnet-5.5"],
-      "currency": "USD",
-      "input": 2,
-      "output": 10,
-      "cacheRead": 0.1,
-      "cacheWrite": 2.5,
-      "note": "Standard / global routing / 5 分钟缓存写入；1 小时写入为 $4/M；Batch 五折。",
-      "source": "https://platform.claude.com/docs/en/about-claude/pricing"
+      "defaultRegion": "overseas",
+      "prices": {
+        "overseas": {
+          "currency": "USD",
+          "input": 2,
+          "output": 10,
+          "cacheRead": 0.1,
+          "cacheWrite": 2.5,
+          "note": "Standard / global routing；缓存写为 5 分钟价，1 小时为 $4/M；Batch 五折；inference_geo=us 为 1.1 倍。",
+          "source": "https://platform.claude.com/docs/en/about-claude/pricing"
+        }
+      }
     },
     {
       "vendor": "Anthropic",
       "model": "claude-haiku-5-5",
       "aliases": ["claude-haiku-5.5"],
-      "currency": "USD",
-      "input": 0.1,
-      "output": 0.5,
-      "cacheRead": 0.01,
-      "cacheWrite": 0.125,
-      "note": "Standard / global routing / 5 分钟缓存写入；以上为提示 ≤100K tokens 的档位，>100K 时为输入 $0.50、输出 $2.50、缓存写 $0.625、命中 $0.05，本表未按上下文长度分档。",
-      "source": "https://platform.claude.com/docs/en/about-claude/pricing"
+      "defaultRegion": "overseas",
+      "prices": {
+        "overseas": {
+          "currency": "USD",
+          "input": 0.1,
+          "output": 0.5,
+          "cacheRead": 0.01,
+          "cacheWrite": 0.125,
+          "note": "Standard / global routing；以上为提示 ≤100K tokens 的档位，>100K 时为输入 $0.50、输出 $2.50、缓存写 $0.625、命中 $0.05，本表未按上下文长度分档。",
+          "source": "https://platform.claude.com/docs/en/about-claude/pricing"
+        }
+      }
     },
     {
       "vendor": "Google",
       "model": "gemini-4-carbon",
-      "currency": "USD",
-      "input": 4,
-      "output": 20,
-      "cacheRead": 0.2,
-      "cacheWrite": 0,
-      "note": "Standard 付费档；仅支持隐式缓存，缓存命中 $0.20/M。官方公告 2027-01-12 起缓存写按 1.25x 输入价计费，当前先按 $0 写入费处理，届时需更新。",
-      "source": "https://ai.google.dev/gemini-api/docs/pricing"
+      "defaultRegion": "overseas",
+      "prices": {
+        "overseas": {
+          "currency": "USD",
+          "input": 4,
+          "output": 20,
+          "cacheRead": 0.2,
+          "cacheWrite": 0,
+          "note": "Standard 付费档；仅支持隐式缓存，缓存命中 $0.20/M。官方公告 2027-01-12 起缓存写按 1.25x 输入价计费，当前先按 $0 写入费处理，届时需更新。",
+          "source": "https://ai.google.dev/gemini-api/docs/pricing"
+        }
+      }
     },
     {
       "vendor": "Google",
       "model": "gemini-4-neon",
-      "currency": "USD",
-      "input": 3,
-      "output": 15,
-      "cacheRead": 0.15,
-      "cacheWrite": 0,
-      "note": "Standard 付费档；仅支持隐式缓存，缓存命中 $0.15/M。2027-01-12 起缓存写将按 1.25x 输入价计费。",
-      "source": "https://ai.google.dev/gemini-api/docs/pricing"
+      "defaultRegion": "overseas",
+      "prices": {
+        "overseas": {
+          "currency": "USD",
+          "input": 3,
+          "output": 15,
+          "cacheRead": 0.15,
+          "cacheWrite": 0,
+          "note": "Standard 付费档；仅支持隐式缓存，缓存命中 $0.15/M。2027-01-12 起缓存写将按 1.25x 输入价计费。",
+          "source": "https://ai.google.dev/gemini-api/docs/pricing"
+        }
+      }
     },
     {
       "vendor": "Google",
       "model": "gemini-4-hydrogen",
-      "currency": "USD",
-      "input": 1.5,
-      "output": 7.5,
-      "cacheRead": 0.075,
-      "cacheWrite": 0,
-      "note": "Standard 付费档；仅支持隐式缓存，缓存命中 $0.075/M。2027-01-12 起缓存写将按 1.25x 输入价计费。",
-      "source": "https://ai.google.dev/gemini-api/docs/pricing"
+      "defaultRegion": "overseas",
+      "prices": {
+        "overseas": {
+          "currency": "USD",
+          "input": 1.5,
+          "output": 7.5,
+          "cacheRead": 0.075,
+          "cacheWrite": 0,
+          "note": "Standard 付费档；仅支持隐式缓存，缓存命中 $0.075/M。2027-01-12 起缓存写将按 1.25x 输入价计费。",
+          "source": "https://ai.google.dev/gemini-api/docs/pricing"
+        }
+      }
     },
     {
       "vendor": "Google",
       "model": "gemini-3.8-flash",
-      "currency": "USD",
-      "input": 0.75,
-      "output": 3.75,
-      "cacheRead": 0.075,
-      "cacheWrite": 0,
-      "effectiveUntil": "2026-12-31",
-      "note": "Standard 付费档，限时价（至 2026-12-31）；2027-01-01 起输入 $1.50/M、输出 $7.50/M、缓存命中 $0.15/M。另收缓存存储 $0.50/M tokens/小时（2027 起 $1.00），未计入。",
-      "source": "https://ai.google.dev/gemini-api/docs/pricing"
+      "defaultRegion": "overseas",
+      "prices": {
+        "overseas": {
+          "currency": "USD",
+          "input": 0.75,
+          "output": 3.75,
+          "cacheRead": 0.075,
+          "cacheWrite": 0,
+          "effectiveUntil": "2026-12-31",
+          "note": "Standard 付费档，限时价（至 2026-12-31）；2027-01-01 起输入 $1.50/M、输出 $7.50/M、缓存命中 $0.15/M。另收缓存存储 $0.50/M tokens/小时（2027 起 $1.00），未计入。本轮未在官方页复核，沿用上版数值。",
+          "source": "https://ai.google.dev/gemini-api/docs/pricing"
+        }
+      }
     },
     {
       "vendor": "MiniMax",
       "model": "MiniMax-M4",
-      "currency": "USD",
-      "input": 0.8,
-      "output": 3.1,
-      "cacheRead": 0.05,
-      "cacheWrite": 0.8,
-      "note": "官方仅区分未命中输入/输出/缓存命中读，未单列缓存写入价；cacheWrite 按普通输入价 $0.80/M 兜底。",
-      "source": "https://platform.minimax.io/docs/pricing/overview"
+      "defaultRegion": "CN",
+      "prices": {
+        "CN": {
+          "currency": "CNY",
+          "input": 5,
+          "output": 20,
+          "cacheRead": 0.3,
+          "cacheWrite": 5,
+          "note": "国内站（api.minimaxi.com）挂牌价。官方未单列缓存写入价，cacheWrite 按输入价 5 元兜底。",
+          "source": "https://platform.minimax.cn/docs/pricing/overview"
+        },
+        "overseas": {
+          "currency": "USD",
+          "input": 0.8,
+          "output": 3.1,
+          "cacheRead": 0.05,
+          "cacheWrite": 0.8,
+          "note": "海外站（api.minimax.io）挂牌价；US Hosting（合作伙伴端点）为 1.20/4.65/0.075，未建模。官方未单列缓存写入价，cacheWrite 按输入价 $0.80 兜底。",
+          "source": "https://platform.minimax.io/docs/pricing/overview"
+        }
+      }
     },
     {
       "vendor": "MiniMax",
       "model": "MiniMax-M3.1-Flash",
-      "currency": "USD",
-      "input": 0.15,
-      "output": 0.6,
-      "cacheRead": 0.015,
-      "cacheWrite": 0.15,
-      "note": "官方仅区分未命中输入/输出/缓存命中读，未单列缓存写入价；cacheWrite 按普通输入价 $0.15/M 兜底。",
-      "source": "https://platform.minimax.io/docs/pricing/overview"
+      "defaultRegion": "CN",
+      "prices": {
+        "CN": {
+          "currency": "CNY",
+          "input": 1,
+          "output": 4,
+          "cacheRead": 0.1,
+          "cacheWrite": 1,
+          "note": "国内站（api.minimaxi.com）挂牌价。官方未单列缓存写入价，cacheWrite 按输入价 1 元兜底。",
+          "source": "https://platform.minimax.cn/docs/pricing/overview"
+        },
+        "overseas": {
+          "currency": "USD",
+          "input": 0.15,
+          "output": 0.6,
+          "cacheRead": 0.015,
+          "cacheWrite": 0.15,
+          "note": "海外站（api.minimax.io）挂牌价。官方未单列缓存写入价，cacheWrite 按输入价 $0.15 兜底。",
+          "source": "https://platform.minimax.io/docs/pricing/overview"
+        }
+      }
     },
     {
       "vendor": "Zhipu GLM",
       "model": "GLM-5.4",
-      "currency": "CNY",
-      "input": 8,
-      "output": 28,
-      "cacheRead": 2,
-      "cacheWrite": 8,
-      "note": "官方人民币价（元/百万 tokens）；缓存存储限时免费（未计入）；官方未单列写入价，cacheWrite 按输入价 8 元兜底。",
-      "source": "https://docs.bigmodel.cn/cn/guide/start/pricing"
+      "defaultRegion": "CN",
+      "prices": {
+        "CN": {
+          "currency": "CNY",
+          "input": 8,
+          "output": 28,
+          "cacheRead": 2,
+          "cacheWrite": 8,
+          "note": "国内站（open.bigmodel.cn）人民币价；缓存存储限时免费（未计入）；官方未单列写入价，cacheWrite 按输入价 8 元兜底。",
+          "source": "https://docs.bigmodel.cn/cn/guide/start/pricing"
+        },
+        "overseas": {
+          "currency": "USD",
+          "input": 1.4,
+          "output": 4.4,
+          "cacheRead": 0.26,
+          "cacheWrite": 1.4,
+          "note": "海外站（api.z.ai）美元价；缓存存储限时免费（未计入）；官方未单列写入价，cacheWrite 按输入价 $1.4 兜底。",
+          "source": "https://docs.z.ai/guides/overview/pricing"
+        }
+      }
     },
     {
       "vendor": "Zhipu GLM",
       "model": "GLM-5.3",
-      "currency": "CNY",
-      "input": 8,
-      "output": 28,
-      "cacheRead": 2,
-      "cacheWrite": 8,
-      "note": "官方人民币价（元/百万 tokens）；缓存存储限时免费（未计入）；cacheWrite 按输入价兜底。",
-      "source": "https://docs.bigmodel.cn/cn/guide/start/pricing"
+      "defaultRegion": "CN",
+      "prices": {
+        "CN": {
+          "currency": "CNY",
+          "input": 8,
+          "output": 28,
+          "cacheRead": 2,
+          "cacheWrite": 8,
+          "note": "国内站（open.bigmodel.cn）人民币价；缓存存储限时免费（未计入）；官方未单列写入价，cacheWrite 按输入价兜底。",
+          "source": "https://docs.bigmodel.cn/cn/guide/start/pricing"
+        },
+        "overseas": {
+          "currency": "USD",
+          "input": 1.4,
+          "output": 4.4,
+          "cacheRead": 0.26,
+          "cacheWrite": 1.4,
+          "note": "海外站（api.z.ai）美元价；缓存存储限时免费（未计入）；官方未单列写入价，cacheWrite 按输入价兜底。",
+          "source": "https://docs.z.ai/guides/overview/pricing"
+        }
+      }
     },
     {
       "vendor": "Zhipu GLM",
       "model": "GLM-5.3-Flash",
-      "currency": "CNY",
-      "input": 0.8,
-      "output": 2.8,
-      "cacheRead": 0.23,
-      "cacheWrite": 0.8,
-      "note": "官方人民币价（元/百万 tokens）；缓存存储限时免费（未计入）；cacheWrite 按输入价兜底。",
-      "source": "https://docs.bigmodel.cn/cn/guide/start/pricing"
+      "defaultRegion": "CN",
+      "prices": {
+        "CN": {
+          "currency": "CNY",
+          "input": 0.8,
+          "output": 2.8,
+          "cacheRead": 0.23,
+          "cacheWrite": 0.8,
+          "note": "国内站（open.bigmodel.cn）人民币价；缓存存储限时免费（未计入）；官方未单列写入价，cacheWrite 按输入价兜底。",
+          "source": "https://docs.bigmodel.cn/cn/guide/start/pricing"
+        },
+        "overseas": {
+          "currency": "USD",
+          "input": 0.15,
+          "output": 0.5,
+          "cacheRead": 0.03,
+          "cacheWrite": 0.15,
+          "note": "海外站（api.z.ai）美元价；缓存存储限时免费（未计入）；官方未单列写入价，cacheWrite 按输入价兜底。",
+          "source": "https://docs.z.ai/guides/overview/pricing"
+        }
+      }
     },
     {
       "vendor": "Zhipu GLM",
       "model": "GLM-5.3-FlashX",
-      "currency": "CNY",
-      "input": 2,
-      "output": 7,
-      "cacheRead": 0.57,
-      "cacheWrite": 2,
-      "note": "官方人民币价（元/百万 tokens）；缓存存储限时免费（未计入）；cacheWrite 按输入价兜底。",
-      "source": "https://docs.bigmodel.cn/cn/guide/start/pricing"
+      "defaultRegion": "CN",
+      "prices": {
+        "CN": {
+          "currency": "CNY",
+          "input": 2,
+          "output": 7,
+          "cacheRead": 0.57,
+          "cacheWrite": 2,
+          "note": "国内站（open.bigmodel.cn）人民币价；缓存存储限时免费（未计入）；官方未单列写入价，cacheWrite 按输入价兜底。",
+          "source": "https://docs.bigmodel.cn/cn/guide/start/pricing"
+        },
+        "overseas": {
+          "currency": "USD",
+          "input": 0.37,
+          "output": 1.25,
+          "cacheRead": 0.075,
+          "cacheWrite": 0.37,
+          "note": "海外站（api.z.ai）美元价；缓存存储限时免费（未计入）；官方未单列写入价，cacheWrite 按输入价兜底。",
+          "source": "https://docs.z.ai/guides/overview/pricing"
+        }
+      }
     },
     {
       "vendor": "DeepSeek",
@@ -245,82 +414,232 @@
         "deepseek-v4.1-flash-1017",
         "deepseek-v4.1-flash-1214"
       ],
-      "currency": "USD",
-      "input": 0.3,
-      "output": 1.2,
-      "cacheRead": 0.006,
-      "cacheWrite": 0.3,
-      "note": "按官方高峰时段（PEAK）价估算；非高峰时段（OFF-PEAK）为半价：输入 $0.15、输出 $0.60、缓存命中 $0.003/M。当前高价（PEAK）时段为 UTC 周一至周五 01:00–04:00、06:00–10:00（不含中国法定节假日），本表不区分时段。旧名 deepseek-v4-flash / deepseek-v4-flash-vision-exp 官方说明按 Flash 价计费；带日期快照按 deepseek-flash 现价估算。",
-      "source": "https://api-docs.deepseek.com/quick_start/pricing"
+      "defaultRegion": "CN",
+      "prices": {
+        "CN": {
+          "currency": "CNY",
+          "input": 1,
+          "output": 4,
+          "cacheRead": 0.02,
+          "cacheWrite": 1,
+          "schedules": [
+            {
+              "name": "peak",
+              "timeZone": "Asia/Shanghai",
+              "weekdays": [1, 2, 3, 4, 5],
+              "hours": [[9, 12], [14, 18]],
+              "holidays": [],
+              "input": 2,
+              "output": 8,
+              "cacheRead": 0.04,
+              "cacheWrite": 2
+            }
+          ],
+          "note": "基础价为空闲时段价；北京时间工作日 9:00–12:00、14:00–18:00 按高峰价。法定节假日全天空闲，holidays 需手工维护（当前为空，未扣除）。官方未单列缓存写入价，cacheWrite 按同时段输入价兜底。旧名 deepseek-v4-flash / deepseek-v4-flash-vision-exp 按 Flash 价计费；带日期快照按 deepseek-flash 现价估算。",
+          "source": "https://api-docs.deepseek.com/zh-cn/quick_start/pricing/"
+        },
+        "overseas": {
+          "currency": "USD",
+          "input": 0.15,
+          "output": 0.6,
+          "cacheRead": 0.003,
+          "cacheWrite": 0.15,
+          "schedules": [
+            {
+              "name": "peak",
+              "timeZone": "UTC",
+              "weekdays": [1, 2, 3, 4, 5],
+              "hours": [[1, 4], [6, 10]],
+              "holidays": [],
+              "input": 0.3,
+              "output": 1.2,
+              "cacheRead": 0.006,
+              "cacheWrite": 0.3
+            }
+          ],
+          "note": "基础价为空闲时段价；UTC 工作日 01:00–04:00、06:00–10:00 按高峰价（不含中国法定节假日，holidays 需手工维护）。官方未单列缓存写入价，cacheWrite 按同时段输入价兜底。",
+          "source": "https://api-docs.deepseek.com/quick_start/pricing/"
+        }
+      }
     },
     {
       "vendor": "DeepSeek",
       "model": "deepseek-v4-pro",
       "aliases": ["deepseek-v4-pro-0813"],
-      "currency": "USD",
-      "input": 1.32,
-      "output": 3.96,
-      "cacheRead": 0.044,
-      "cacheWrite": 1.32,
-      "note": "按官方高峰时段（PEAK）价估算；非高峰时段为半价：输入 $0.66、输出 $1.98、缓存命中 $0.022/M。本表不区分时段。",
-      "source": "https://api-docs.deepseek.com/quick_start/pricing"
+      "defaultRegion": "CN",
+      "prices": {
+        "CN": {
+          "currency": "CNY",
+          "input": 4.5,
+          "output": 13.5,
+          "cacheRead": 0.15,
+          "cacheWrite": 4.5,
+          "schedules": [
+            {
+              "name": "peak",
+              "timeZone": "Asia/Shanghai",
+              "weekdays": [1, 2, 3, 4, 5],
+              "hours": [[9, 12], [14, 18]],
+              "holidays": [],
+              "input": 9,
+              "output": 27,
+              "cacheRead": 0.3,
+              "cacheWrite": 9
+            }
+          ],
+          "note": "基础价为空闲时段价；北京时间工作日 9:00–12:00、14:00–18:00 按高峰价。法定节假日全天空闲，holidays 需手工维护（当前为空，未扣除）。官方未单列缓存写入价，cacheWrite 按同时段输入价兜底。",
+          "source": "https://api-docs.deepseek.com/zh-cn/quick_start/pricing/"
+        },
+        "overseas": {
+          "currency": "USD",
+          "input": 0.66,
+          "output": 1.98,
+          "cacheRead": 0.022,
+          "cacheWrite": 0.66,
+          "schedules": [
+            {
+              "name": "peak",
+              "timeZone": "UTC",
+              "weekdays": [1, 2, 3, 4, 5],
+              "hours": [[1, 4], [6, 10]],
+              "holidays": [],
+              "input": 1.32,
+              "output": 3.96,
+              "cacheRead": 0.044,
+              "cacheWrite": 1.32
+            }
+          ],
+          "note": "基础价为空闲时段价；UTC 工作日 01:00–04:00、06:00–10:00 按高峰价（不含中国法定节假日，holidays 需手工维护）。官方未单列缓存写入价，cacheWrite 按同时段输入价兜底。",
+          "source": "https://api-docs.deepseek.com/quick_start/pricing/"
+        }
+      }
     },
     {
       "vendor": "Kimi",
       "model": "kimi-k3.1-pro",
-      "currency": "CNY",
-      "input": 13,
-      "output": 68,
-      "cacheRead": 1.3,
-      "cacheWrite": 13,
-      "note": "官方人民币价（元/百万 tokens）；缓存写入为 5 分钟 TTL，1 小时 TTL 为 26 元/M；Batch 为六折。",
-      "source": "https://platform.kimi.com/docs/pricing/chat"
+      "defaultRegion": "CN",
+      "prices": {
+        "CN": {
+          "currency": "CNY",
+          "input": 13,
+          "output": 68,
+          "cacheRead": 1.3,
+          "cacheWrite": 13,
+          "note": "国内站（api.moonshot.cn）人民币价；缓存写为 5 分钟 TTL，1 小时为 26 元/M；Batch 六折。Kimi 国内官方页表格为脚本渲染未取到，数值取自阿里云百炼官方模型页。",
+          "source": "https://www.qianwenai.com/models/kimi-k3.1-pro?region=cn-beijing"
+        },
+        "overseas": {
+          "currency": "USD",
+          "input": 2,
+          "output": 10,
+          "cacheRead": 0.2,
+          "cacheWrite": 2,
+          "note": "海外站（api.moonshot.ai）美元价；缓存写为 5 分钟 TTL，1 小时为 $4/M；Batch 六折。",
+          "source": "https://www.kimi.ai/resources/kimi-k3-1-pro-pricing"
+        }
+      }
     },
     {
       "vendor": "Kimi",
       "model": "kimi-k3.1-pro-highspeed",
-      "currency": "CNY",
-      "input": 26,
-      "output": 136,
-      "cacheRead": 1.3,
-      "cacheWrite": 26,
-      "note": "官方人民币价（元/百万 tokens）；缓存写入为 5 分钟 TTL，1 小时 TTL 为 52 元/M。",
-      "source": "https://platform.kimi.com/docs/pricing/chat"
+      "defaultRegion": "CN",
+      "prices": {
+        "CN": {
+          "currency": "CNY",
+          "input": 26,
+          "output": 136,
+          "cacheRead": 1.3,
+          "cacheWrite": 26,
+          "note": "国内站（api.moonshot.cn）人民币价；缓存写为 5 分钟 TTL，1 小时为 52 元/M。Kimi 国内官方页表格为脚本渲染未取到，本轮未在官方页复核，数值沿用上版并与二手汇总一致。",
+          "source": "https://platform.kimi.com/docs/pricing/chat"
+        },
+        "overseas": {
+          "currency": "USD",
+          "input": 4,
+          "output": 20,
+          "cacheRead": 0.2,
+          "cacheWrite": 4,
+          "note": "海外站（api.moonshot.ai）美元价；缓存写为 5 分钟 TTL，1 小时为 $8/M。",
+          "source": "https://www.kimi.ai/resources/kimi-k3-1-pro-pricing"
+        }
+      }
     },
     {
       "vendor": "Kimi",
       "model": "kimi-k3",
-      "currency": "CNY",
-      "input": 20,
-      "output": 100,
-      "cacheRead": 2,
-      "cacheWrite": 20,
-      "note": "官方人民币价（元/百万 tokens）；缓存写入为 5 分钟 TTL，1 小时 TTL 为 40 元/M；Batch 为六折。",
-      "source": "https://platform.kimi.com/docs/pricing/chat"
+      "defaultRegion": "CN",
+      "prices": {
+        "CN": {
+          "currency": "CNY",
+          "input": 20,
+          "output": 100,
+          "cacheRead": 2,
+          "cacheWrite": 20,
+          "note": "国内站（api.moonshot.cn）人民币价；缓存写为 5 分钟 TTL，1 小时为 40 元/M；Batch 六折。Kimi 国内官方页表格为脚本渲染未取到，数值取自阿里云百炼官方模型页。",
+          "source": "https://www.qianwenai.com/models/kimi-k3?region=cn-beijing"
+        },
+        "overseas": {
+          "currency": "USD",
+          "input": 3,
+          "output": 15,
+          "cacheRead": 0.3,
+          "cacheWrite": 3,
+          "note": "海外站（api.moonshot.ai）美元价；缓存写为 5 分钟 TTL，1 小时为 $6/M；Batch 六折。本轮未直接复核，数值来自转引 platform.kimi.ai 的二手汇总。",
+          "source": "https://platform.kimi.ai/docs/pricing/chat"
+        }
+      }
     },
     {
       "vendor": "Alibaba Qwen",
       "model": "qwen4-max",
       "aliases": ["qwen4-max-preview"],
-      "currency": "USD",
-      "input": 1.413,
-      "output": 4.24,
-      "cacheRead": 0.071,
-      "cacheWrite": 1.767,
-      "note": "Model Studio Global 部署范围原价。cacheRead 取缓存命中价（隐式/显式均为 $0.071/M）；cacheWrite 取 5 分钟显式缓存创建价（1 小时为 $2.827/M）。官方说明 qwen4-max-preview 已下线并自动路由到 qwen4-max，按标准 qwen4-max 价计费。",
-      "source": "https://www.alibabacloud.com/help/en/model-studio/model-pricing"
+      "defaultRegion": "CN",
+      "prices": {
+        "CN": {
+          "currency": "CNY",
+          "input": 10,
+          "output": 30,
+          "cacheRead": 0.5,
+          "cacheWrite": 12.5,
+          "note": "华北2（北京）地域挂牌价；缓存命中 0.5 元（隐式与显式一致），cacheWrite 取 5 分钟显式缓存创建价 12.5 元（1 小时 20 元）；Batch 半价。qwen4-max-preview 已下线并自动路由到 qwen4-max，按标准价计费。",
+          "source": "https://www.qianwenai.com/models/qwen4-max?region=cn-beijing"
+        },
+        "overseas": {
+          "currency": "USD",
+          "input": 1.413,
+          "output": 4.24,
+          "cacheRead": 0.071,
+          "cacheWrite": 1.767,
+          "note": "Model Studio Global 部署范围原价（新加坡 International 为 1.5/4.5）。cacheRead 取缓存命中价、cacheWrite 取 5 分钟显式缓存创建价，沿用上版数值，本轮未复核。",
+          "source": "https://www.alibabacloud.com/help/en/model-studio/model-pricing"
+        }
+      }
     },
     {
       "vendor": "Alibaba Qwen",
       "model": "qwen3.8-max",
       "aliases": ["qwen3.8-max-0902"],
-      "currency": "USD",
-      "input": 1.65,
-      "output": 4.951,
-      "cacheRead": 0.137,
-      "cacheWrite": 2.063,
-      "note": "Model Studio Global 部署范围原价。cacheRead 取显式缓存命中价 $0.137/M（隐式缓存命中为 $0.206/M，如仅用隐式缓存请改此值）；cacheWrite 取显式缓存创建价 $2.063/M（125% 输入价）。International 区域为 $2 / $6 / $0.25 / $2.50，本表未采用。",
-      "source": "https://www.alibabacloud.com/help/en/model-studio/model-pricing"
+      "defaultRegion": "CN",
+      "prices": {
+        "CN": {
+          "currency": "CNY",
+          "input": 12,
+          "output": 36,
+          "cacheRead": 1,
+          "cacheWrite": 15,
+          "note": "华北2（北京）地域挂牌价。cacheRead 取显式缓存命中价 1.0 元（隐式缓存命中为 1.5 元，如仅用隐式缓存请改此值）；cacheWrite 取 5 分钟显式缓存创建价 15 元（1 小时价未取到）；Batch 半价。",
+          "source": "https://www.qianwenai.com/models/qwen3.8-max?region=cn-beijing"
+        },
+        "overseas": {
+          "currency": "USD",
+          "input": 1.65,
+          "output": 4.951,
+          "cacheRead": 0.137,
+          "cacheWrite": 2.063,
+          "note": "Model Studio Global 部署范围原价（新加坡 International 为 2/6）。cacheRead 取显式缓存命中价（隐式为 0.206），cacheWrite 取显式缓存创建价（125% 输入价）；沿用上版数值，本轮未复核。",
+          "source": "https://www.alibabacloud.com/help/en/model-studio/model-pricing"
+        }
+      }
     }
   ]
 }

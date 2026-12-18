@@ -695,7 +695,7 @@ export function buildDashboard({
       let hourHasPricedUsage = false
       for (const [name, stats] of Object.entries(hour.models)) {
         let model = models.get(name)
-        if (!model) model = models.set(name, { name, ...emptyModelStats() }).get(name)
+        if (!model) model = models.set(name, { name, ...emptyModelStats(), cost: 0, priced: false, unpriced: false }).get(name)
         model.tokens += stats.tokens
         model.calls += stats.calls
         model.outputTokens += stats.outputTokens ?? 0
@@ -703,10 +703,18 @@ export function buildDashboard({
         model.cacheReadTokens += stats.cacheReadTokens ?? 0
         model.cachePromptTokens += stats.cachePromptTokens ?? 0
         addTokens(model.costTokens, stats.costTokens ?? ZERO_BUCKETS())
-        const modelCost = pricing ? pricing.costOf(name, stats.costTokens ?? ZERO_BUCKETS()) : null
-        if (modelCost !== null) {
-          hourCost += modelCost
-          hourHasPricedUsage = true
+        if (pricing) {
+          // Each hour is priced with its own region and time-of-day rates, so a
+          // model row is the sum of its hours rather than one blended lookup.
+          const modelCost = pricing.costOf(name, stats.costTokens ?? ZERO_BUCKETS(), hourTime, hourTime + HOUR_MS)
+          if (modelCost === null) {
+            model.unpriced = true
+          } else {
+            model.cost += modelCost
+            model.priced = true
+            hourCost += modelCost
+            hourHasPricedUsage = true
+          }
         }
       }
       if (header.agentPreset) presets.set(header.agentPreset, (presets.get(header.agentPreset) ?? 0) + hour.turns)
@@ -778,7 +786,7 @@ export function buildDashboard({
     cacheReadTokens: model.cacheReadTokens,
     cachePromptTokens: model.cachePromptTokens,
     cacheHitRate: model.cachePromptTokens > 0 ? Math.min(1, model.cacheReadTokens / model.cachePromptTokens) : null,
-    cost: pricing ? pricing.costOf(model.name, model.costTokens) : null,
+    cost: model.priced && !model.unpriced ? model.cost : null,
   })).sort((a, b) => b.tokens - a.tokens || b.calls - a.calls)
 
   let estimatedCost = null

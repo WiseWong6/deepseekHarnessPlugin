@@ -46,7 +46,7 @@ window.__ModuleLoader__.load({
       'kpi.tokens': '总 Token',
       'kpi.tokensComposition': 'Token 构成',
       'kpi.cost': '估算费用',
-      'kpi.costTip': '按原厂标准价估算（{date}，{currency}）：覆盖 {priced}/{total} 个模型、{coverage}% Token；未定价：{unpriced}。仅为估算，不等同实际账单。',
+      'kpi.costTip': '按调用站点对应的原厂标准价估算（{date}，{currency}）：覆盖 {priced}/{total} 个模型、{coverage}% Token；未定价：{unpriced}。仅为估算，不等同实际账单。',
       'kpi.costTipEmpty': '暂无已定价模型的用量',
       'kpi.costSub': '按原厂价 · 覆盖 {coverage}% Token',
       'kpi.tools': '工具调用',
@@ -112,7 +112,7 @@ window.__ModuleLoader__.load({
       'traj.speed': '输出速率',
       'traj.cost': '估算费用',
       'traj.metricCost': '费用',
-      'traj.costTip': '按原厂标准价估算（{currency}）；未定价模型不显示费用。仅为估算，不等同实际账单。',
+      'traj.costTip': '按调用站点对应的原厂标准价估算（{currency}）；未定价模型不显示费用。仅为估算，不等同实际账单。',
       'traj.metricCache': '缓存',
       'traj.metricSpeed': '速率',
       'traj.overview': '分轮图表',
@@ -185,7 +185,7 @@ window.__ModuleLoader__.load({
       'kpi.tokens': 'Total tokens',
       'kpi.tokensComposition': 'Token composition',
       'kpi.cost': 'Est. cost',
-      'kpi.costTip': 'Estimated at vendor list prices ({date}, {currency}): covers {priced}/{total} models and {coverage}% of tokens. Unpriced: {unpriced}. Estimate only, not an actual bill.',
+      'kpi.costTip': 'Estimated at the vendor list price of the calling endpoint ({date}, {currency}): covers {priced}/{total} models and {coverage}% of tokens. Unpriced: {unpriced}. Estimate only, not an actual bill.',
       'kpi.costTipEmpty': 'No usage for priced models yet',
       'kpi.costSub': 'List prices · {coverage}% of tokens',
       'kpi.tools': 'Tool calls',
@@ -251,7 +251,7 @@ window.__ModuleLoader__.load({
       'traj.speed': 'Output rate',
       'traj.cost': 'Est. cost',
       'traj.metricCost': 'Cost',
-      'traj.costTip': 'Estimated at vendor list prices ({currency}); unpriced models show no cost. Estimate only, not an actual bill.',
+      'traj.costTip': 'Estimated at the vendor list price of the calling endpoint ({currency}); unpriced models show no cost. Estimate only, not an actual bill.',
       'traj.metricCache': 'Cache',
       'traj.metricSpeed': 'Rate',
       'traj.overview': 'Per-turn chart',
@@ -394,37 +394,175 @@ window.__ModuleLoader__.load({
       }
       return PRICE_BOOK_PROMISE
     }
-    /** Resolve a reported model id (with or without a provider/org prefix) to its public price entry. */
+    /** Lower-cased lookup forms of a reported model id; mirrors modelKeys() in lib/pricing.js. */
+    function modelKeyForms(name) {
+      if (typeof name !== 'string') return []
+      const trimmed = name.trim().toLowerCase()
+      if (trimmed === '') return []
+      const forms = new Set([trimmed])
+      const sep = trimmed.indexOf(' / ')
+      if (sep >= 0) forms.add(trimmed.slice(sep + 3).trim())
+      for (const form of [...forms]) {
+        if (form.startsWith('models/')) forms.add(form.slice('models/'.length))
+        if (form.includes('/')) forms.add(form.slice(form.lastIndexOf('/') + 1))
+      }
+      forms.delete('')
+      return [...forms]
+    }
+
+    // ── time-of-day schedules; mirrors lib/pricing.js ─────────────────────────
+    const WALL_FORMATTERS = new Map()
+    function wallFormatter(timeZone) {
+      let formatter = WALL_FORMATTERS.get(timeZone)
+      if (formatter === undefined) {
+        try {
+          formatter = new Intl.DateTimeFormat('en-US', {
+            timeZone,
+            hourCycle: 'h23',
+            year: 'numeric',
+            month: '2-digit',
+            day: '2-digit',
+            hour: '2-digit',
+            minute: '2-digit',
+            second: '2-digit',
+          })
+        } catch {
+          formatter = null
+        }
+        WALL_FORMATTERS.set(timeZone, formatter)
+      }
+      return formatter
+    }
+    /** Wall-clock time at `instant` in `timeZone`, expressed as a UTC timestamp. */
+    function wallTime(timeZone, instant) {
+      const formatter = wallFormatter(timeZone)
+      if (!formatter) return null
+      let year = 0, month = 0, day = 0, hour = 0, minute = 0, second = 0
+      for (const part of formatter.formatToParts(new Date(instant))) {
+        switch (part.type) {
+          case 'year': year = Number(part.value); break
+          case 'month': month = Number(part.value); break
+          case 'day': day = Number(part.value); break
+          case 'hour': hour = Number(part.value); break
+          case 'minute': minute = Number(part.value); break
+          case 'second': second = Number(part.value); break
+          default: break
+        }
+      }
+      return Date.UTC(year, month - 1, day, hour, minute, second)
+    }
+    function zoneOffset(timeZone, instant) {
+      return wallTime(timeZone, instant) - Math.floor(instant / 1000) * 1000
+    }
+    function instantOfWall(timeZone, year, month, day, minutes) {
+      const guess = Date.UTC(year, month - 1, day) + minutes * 60_000
+      const first = guess - zoneOffset(timeZone, guess)
+      return guess - zoneOffset(timeZone, first)
+    }
+    function isoDate(year, month, day) {
+      return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`
+    }
+    const SHARE_CACHE = new WeakMap()
+    /** Fraction (0..1) of [start, end) inside a schedule's windows; mirrors scheduleShare() in lib/pricing.js. */
+    function scheduleShare(schedule, start, end) {
+      if (!schedule || !(end > start)) return 0
+      let cache = SHARE_CACHE.get(schedule)
+      if (!cache) SHARE_CACHE.set(schedule, (cache = new Map()))
+      const key = `${start}:${end}`
+      const cached = cache.get(key)
+      if (cached !== undefined) return cached
+      const timeZone = schedule.timeZone
+      const weekdays = Array.isArray(schedule.weekdays) ? schedule.weekdays : []
+      const hours = Array.isArray(schedule.hours) ? schedule.hours : []
+      const holidays = Array.isArray(schedule.holidays) ? schedule.holidays : []
+      const firstWall = wallTime(timeZone, start)
+      let share = 0
+      if (firstWall !== null) {
+        const dayStart = Math.floor(firstWall / 86_400_000) * 86_400_000
+        let covered = 0
+        for (let shift = -1; shift <= 1; shift += 1) {
+          const date = new Date(dayStart + shift * 86_400_000)
+          const year = date.getUTCFullYear()
+          const month = date.getUTCMonth() + 1
+          const day = date.getUTCDate()
+          const weekday = ((date.getUTCDay() + 6) % 7) + 1
+          if (!weekdays.includes(weekday)) continue
+          if (holidays.includes(isoDate(year, month, day))) continue
+          for (const window of hours) {
+            if (!Array.isArray(window) || window.length !== 2) continue
+            const open = Math.max(start, instantOfWall(timeZone, year, month, day, window[0] * 60))
+            const close = Math.min(end, instantOfWall(timeZone, year, month, day, window[1] * 60))
+            if (close > open) covered += close - open
+          }
+        }
+        share = Math.min(1, covered / (end - start))
+      }
+      if (cache.size > 8192) cache.clear()
+      cache.set(key, share)
+      return share
+    }
+
+    /** Resolve (provider, model) to a regional price; mirrors resolve() in lib/pricing.js. */
     function buildPriceLookup(book) {
       if (!book || !Array.isArray(book.entries)) return null
       const byKey = new Map()
       for (const entry of book.entries) {
-        if (!entry || !entry.base) continue
+        if (!entry || !entry.prices) continue
         for (const key of entry.aliases || [entry.model]) {
           if (typeof key === 'string' && key.trim()) byKey.set(key.trim().toLowerCase(), entry)
         }
       }
       if (byKey.size === 0) return null
-      return (model) => {
+      const providerRegions = book.providerRegions && typeof book.providerRegions === 'object' ? book.providerRegions : {}
+      return (provider, model) => {
         if (typeof model !== 'string') return null
-        const raw = model.trim().toLowerCase()
+        const raw = model.trim()
         if (!raw) return null
-        const direct = byKey.get(raw)
-        if (direct) return direct
-        if (raw.includes('/')) return byKey.get(raw.slice(raw.lastIndexOf('/') + 1)) || null
-        return null
+        let entry = null
+        for (const key of modelKeyForms(raw)) {
+          const found = byKey.get(key)
+          if (found) {
+            entry = found
+            break
+          }
+        }
+        if (!entry) return null
+        let id = ''
+        if (typeof provider === 'string' && provider.trim()) id = provider.trim().toLowerCase()
+        else {
+          const sep = raw.indexOf(' / ')
+          if (sep >= 0) id = raw.slice(0, sep).trim().toLowerCase()
+        }
+        const region = providerRegions[id]
+        const price = (region !== undefined && entry.prices[region]) || entry.prices[entry.defaultRegion]
+        return price && price.base ? price : null
       }
     }
-    /** Same four-bucket formula as lib/pricing.js, using the pre-converted base rates in the public book. */
-    function costFromParts(parts, entry) {
-      if (!parts || !entry || !entry.base) return null
-      const r = entry.base
-      return (
-        parts.input * r.input
-        + parts.output * r.output
-        + parts.cacheRead * r.cacheRead
-        + parts.cacheWrite * r.cacheWrite
+    /** Same four-bucket formula and time-of-day schedules as lib/pricing.js, using the public book's base rates. */
+    function costFromParts(parts, price, time) {
+      if (!parts || !price || !price.base) return null
+      const rates = (r) => (
+        parts.input * (r.input ?? 0)
+        + parts.output * (r.output ?? 0)
+        + parts.cacheRead * (r.cacheRead ?? 0)
+        + parts.cacheWrite * (r.cacheWrite ?? 0)
       ) / 1_000_000
+      const schedules = Array.isArray(price.schedules) ? price.schedules : []
+      if (schedules.length === 0 || typeof time !== 'number' || !Number.isFinite(time)) return rates(price.base)
+      // A message is a point in time: price a one-millisecond interval at its timestamp.
+      const start = time
+      const end = time + 1
+      let total = 0
+      let used = 0
+      for (const schedule of schedules) {
+        const share = scheduleShare(schedule, start, end)
+        if (share <= 0) continue
+        total += share * rates(schedule.base || schedule)
+        used += share
+        if (used >= 1) break
+      }
+      if (used < 1) total += (1 - used) * rates(price.base)
+      return total
     }
 
     // ── icons ───────────────────────────────────────────────────────────────
@@ -1298,7 +1436,7 @@ window.__ModuleLoader__.load({
             count(parts.cacheWrite) + ' cache write',
           ].join(' · '))
           if (priceLookup) {
-            const cost = costFromParts(parts, priceLookup(node.providerMetadata?.model))
+            const cost = costFromParts(parts, priceLookup(node.providerMetadata?.provider, node.providerMetadata?.model), node.time)
             add(tr('traj.field.cost'), cost === null ? tr('models.unpriced') : formatCost(cost, currency))
           }
         }
@@ -1370,7 +1508,7 @@ window.__ModuleLoader__.load({
               round.cacheWriteTokens += parts.cacheWrite
               round.measured = true
               costUsageNodes += 1
-              const nodeCost = costFromParts(parts, priceLookup ? priceLookup(node.providerMetadata?.model) : null)
+              const nodeCost = costFromParts(parts, priceLookup ? priceLookup(node.providerMetadata?.provider, node.providerMetadata?.model) : null, node.time)
               if (nodeCost === null) costIncomplete = true
               else { costSum += nodeCost; costPricedNodes += 1 }
             }
