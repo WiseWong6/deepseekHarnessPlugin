@@ -1,6 +1,6 @@
 {
   "name": "dsh-plugin-insight",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "description": "DeepSeek Harness 全局数据看板与轨迹可视化插件",
   "license": "MIT",
   "type": "module",
